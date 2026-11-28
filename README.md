@@ -13,8 +13,8 @@ AcerviNode speaks the qBittorrent Web API and the SABnzbd API, so your *arr apps
 
 </div>
 
-> 🚧 **Pre-1.0.** TorBox and AllDebrid are wired, and you can configure more
-> than one account on either. The full pipeline works end to end: point
+> 🚧 **Pre-1.0.** TorBox, AllDebrid and Premiumize are wired (Premiumize is
+> new), and you can configure more than one account on each. The full pipeline works end to end: point
 > Sonarr's qBittorrent client or its SABnzbd client at AcerviNode and it adds,
 > tracks, resolves, and downloads real files to disk where Sonarr's own import
 > step expects them — and there's a web UI to watch it happen. Real-Debrid and
@@ -52,7 +52,8 @@ can be configured either way and land on the same download pipeline underneath.
 |---|---|---|---|---|
 | TorBox | ✅ | ✅ | ✅ | working |
 | AllDebrid | ✅ | — *(no usenet service)* | ✅ | working |
-| Others (Real-Debrid, Debrid-Link, Premiumize) | — | — | — | planned |
+| Premiumize | ✅ | ✅ | ✅ | new, [partly verified](docs/providers.md#premiumize-internaldebridpremiumize) |
+| Others (Real-Debrid, Debrid-Link) | — | — | — | planned |
 
 "Web Downloads" debrids a direct link from a hoster (Mega, 1Fichier, Mediafire,
 and ~160 others TorBox currently supports) — no torrent or NZB involved, just a
@@ -63,6 +64,10 @@ usenet add — a provider simply doesn't show up for a kind it can't do. Its
 hoster debriding *is* supported: unlocking is synchronous with nothing to poll,
 so AcerviNode saves the link to the account, which gives it something durable to
 list, track and delete like any other download.
+
+Premiumize does all three kinds but is new: cached torrents and a one-file Mega
+folder have been tried live, a working NZB download has not. See
+[Providers](docs/providers.md#premiumize-internaldebridpremiumize).
 
 **More than one account** is supported, on the same service or different ones —
 give each entry its own name in `providers`, set `type` when the name isn't the
@@ -143,7 +148,7 @@ the storage layer.
   every add from `queued` through `ready_for_import`
 - Embedded, ordered migrations
 - **Automatic backups, opt-in** — a snapshot is a pair: the SQLite database
-  (download history) and a copy of `config.yaml` (every setting, both provider
+  (download history) and a copy of `config.yaml` (every setting, every provider
   keys, and every login account). The second is the one nothing else can hand
   back, so setting `backup_interval_hours` is worth doing. Off until you do,
   because that half is a plaintext copy of your credentials and writing one on
@@ -163,7 +168,7 @@ Worth reading before you install it, so nothing here is a surprise later.
   and downloads the finished result to local disk for the \*arr app to import.
 - Runs as **one static Go binary** with an embedded SQLite database and an
   embedded web UI. No external database, no runtime dependencies.
-- Supports **TorBox and AllDebrid**, several accounts per service, with
+- Supports **TorBox, AllDebrid and Premiumize**, several accounts per service, with
   per-provider control over which kinds each one handles.
 
 **What it deliberately doesn't do**
@@ -237,7 +242,7 @@ pointing Sonarr at AcerviNode as either a qBittorrent or a SABnzbd client:
 | [Installation](docs/installation.md) | Linux, from source |
 | [Quickstart](docs/quickstart.md) | First-run walkthrough, both compat shims |
 | [Configuration](docs/configuration.md) | config.yaml, providers, ports |
-| [Providers](docs/providers.md) | The provider interfaces, the multi-provider registry, TorBox and AllDebrid specifics, adding a new provider |
+| [Providers](docs/providers.md) | The provider interfaces, the multi-provider registry, TorBox, AllDebrid and Premiumize specifics, adding a new provider |
 | [API](docs/api.md) | The native `/api/v1` — everything the web UI does is scriptable |
 | [qBittorrent API](docs/qbittorrent-api.md) | Which qBittorrent Web API surface is emulated, and why |
 | [SABnzbd API](docs/sabnzbd-api.md) | Which SABnzbd API surface is emulated, and how NZB adds map onto a provider's usenet service |
@@ -251,7 +256,8 @@ pointing Sonarr at AcerviNode as either a qBittorrent or a SABnzbd client:
 - **Provider layer:** `internal/debrid` defines the `TorrentProvider`,
   `UsenetProvider`, `WebDownloadProvider` and `AccountProvider` interfaces plus
   the `Registry` that routes between configured accounts per kind;
-  `internal/debrid/torbox` and `internal/debrid/alldebrid` implement them
+  `internal/debrid/torbox`, `internal/debrid/alldebrid` and
+  `internal/debrid/premiumize` implement them
 - **Compat shims:** `internal/qbittorrent` and `internal/sabnzbd` each translate a
   real \*arr download-client protocol onto the provider interfaces
 - **Completed Download Handling:** `internal/importer` fetches finished downloads'

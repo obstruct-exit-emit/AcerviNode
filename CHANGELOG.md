@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Premiumize** as a third provider: torrents, usenet and web downloads. Its
+  response shapes were checked against the live API, which differs from the
+  documentation in several places. A folder link holding one file is followed
+  to that file. A cached torrent has been fetched to disk through the
+  qBittorrent shim; no real *arr app or working NZB has been tried. See
+  docs/providers.md for what is unverified.
+
 - **Sample files are skipped by default** (`skip_sample_files`). A release's
   sample clip — a video named "sample" as a whole word, or in a `Sample`
   folder — is left out of the fetch when the same download has a larger video
@@ -17,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A provider slot with no key could take over a kind.** When the default
+  provider did not do a kind, the next one registered got it, configured or
+  not. A configured provider is now preferred.
 - **A finished download could be knocked back to "downloading 0%", and
   sit there for minutes.** TorBox's bulk listing answers some requests with
   an older record than an earlier request got — seen on production with

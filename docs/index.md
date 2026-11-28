@@ -5,8 +5,8 @@ AcerviNode is a debrid download client: it presents itself to Sonarr, Radarr, an
 or SABnzbd download client, then resolves everything it's handed through a debrid
 provider instead of doing real P2P or NNTP work.
 
-**Supported providers: TorBox and AllDebrid**, with any number of accounts on
-each — see [Providers](providers.md). Other debrid services are named here only
+**Supported providers: TorBox, AllDebrid and Premiumize** (the last is new),
+with any number of accounts on each — see [Providers](providers.md). Other debrid services are named here only
 as examples of the category, not as things AcerviNode talks to today.
 
 - **New here?** Start with [Installation](installation.md), then

@@ -1,0 +1,215 @@
+package premiumize
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/acervinode/acervinode/internal/debrid"
+)
+
+// common is what the three kinds do identically.
+type common struct {
+	c    *client
+	name string
+}
+
+func (p common) Name() string { return p.name }
+
+func (p common) Files(ctx context.Context, id debrid.ProviderDownloadID) ([]debrid.DownloadFile, error) {
+	return p.c.files(ctx, id)
+}
+
+func (p common) RequestDownloadLink(ctx context.Context, _ debrid.ProviderDownloadID, fileID string) (string, error) {
+	return p.c.link(ctx, fileID)
+}
+
+func (p common) RequestZipDownloadLink(ctx context.Context, id debrid.ProviderDownloadID) (string, error) {
+	return p.c.zipLink(ctx, id)
+}
+
+// Delete ignores deleteFiles: Premiumize offers no way to keep the files of a
+// deleted transfer.
+func (p common) Delete(ctx context.Context, id debrid.ProviderDownloadID, _ bool) error {
+	return p.c.delete(ctx, id)
+}
+
+func (p common) Status(ctx context.Context, id debrid.ProviderDownloadID) (debrid.DownloadStatus, error) {
+	st, err := p.c.statusByID(ctx, id)
+	if err != nil {
+		return debrid.DownloadStatus{}, fmt.Errorf("premiumize: status: %w", err)
+	}
+	return st, nil
+}
+
+func (p common) list(ctx context.Context, kind sourceKind) ([]debrid.DownloadStatus, error) {
+	out, err := p.c.list(ctx, kind)
+	if err != nil {
+		return nil, fmt.Errorf("premiumize: list: %w", err)
+	}
+	return out, nil
+}
+
+// notCached answers every hash false. For usenet and web downloads the hashes
+// are MD5s of a link, and cache/check takes the link itself.
+func notCached(hashes []string) map[string]bool {
+	out := make(map[string]bool, len(hashes))
+	for _, h := range hashes {
+		out[strings.ToLower(h)] = false
+	}
+	return out
+}
+
+// Provider, UsenetProvider and WebDownloadProvider are one account seen three
+// ways. They share a client so the account's single transfer list, and what has
+// been learned about each transfer, is not fetched three times over.
+type (
+	Provider            struct{ common }
+	UsenetProvider      struct{ common }
+	WebDownloadProvider struct{ common }
+)
+
+var (
+	_ debrid.TorrentProvider     = (*Provider)(nil)
+	_ debrid.AccountProvider     = (*Provider)(nil)
+	_ debrid.UsenetProvider      = (*UsenetProvider)(nil)
+	_ debrid.WebDownloadProvider = (*WebDownloadProvider)(nil)
+)
+
+// NewProviders builds the three providers for one account. name is the registry
+// entry, so two Premiumize accounts stay distinct.
+func NewProviders(name, apiKey string, opts ...Option) (*Provider, *UsenetProvider, *WebDownloadProvider) {
+	base := common{c: newClient(apiKey, opts...), name: name}
+	return &Provider{base}, &UsenetProvider{base}, &WebDownloadProvider{base}
+}
+
+func (p *Provider) AddMagnet(ctx context.Context, magnetURI string, _ debrid.AddOptions) (debrid.ProviderDownloadID, error) {
+	return p.c.createFromLink(ctx, magnetURI)
+}
+
+func (p *Provider) AddTorrentFile(ctx context.Context, filename string, data []byte, _ debrid.AddOptions) (debrid.ProviderDownloadID, error) {
+	return p.c.createFromFile(ctx, filename, data)
+}
+
+func (p *Provider) List(ctx context.Context) ([]debrid.DownloadStatus, error) {
+	return p.list(ctx, kindTorrent)
+}
+
+// CheckCached takes infohashes. Premiumize calls its cache best-effort.
+func (p *Provider) CheckCached(ctx context.Context, hashes []string) (map[string]bool, error) {
+	result := notCached(hashes)
+	if len(hashes) == 0 {
+		return result, nil
+	}
+	var out struct {
+		Response []bool `json:"response"`
+	}
+	if err := p.c.post(ctx, "/cache/check", url.Values{"items[]": hashes}, &out); err != nil {
+		return nil, fmt.Errorf("premiumize: check cached: %w", err)
+	}
+	for i, h := range hashes {
+		if i < len(out.Response) {
+			result[strings.ToLower(h)] = out.Response[i]
+		}
+	}
+	return result, nil
+}
+
+// Account reports the plan and its expiry.
+func (p *Provider) Account(ctx context.Context) (debrid.AccountStatus, error) {
+	var out struct {
+		PremiumUntil *int64 `json:"premium_until"` // null on a free account
+	}
+	if err := p.c.get(ctx, "/account/info", nil, &out); err != nil {
+		return debrid.AccountStatus{}, fmt.Errorf("premiumize: account: %w", err)
+	}
+	status := debrid.AccountStatus{PlanName: "Free"}
+	if out.PremiumUntil != nil && *out.PremiumUntil > 0 {
+		until := time.Unix(*out.PremiumUntil, 0).UTC()
+		status.PremiumExpiresAt = until.Format(time.RFC3339)
+		if until.After(time.Now()) {
+			status.PlanName, status.IsSubscribed = "Premium", true
+		}
+	}
+	return status, nil
+}
+
+// nzbFileName is the upload name, which is also what Premiumize calls the
+// transfer.
+func nzbFileName(filename, wanted string) string {
+	name := strings.TrimSpace(wanted)
+	if name == "" {
+		name = filename
+	}
+	if !strings.HasSuffix(strings.ToLower(name), ".nzb") {
+		name += ".nzb"
+	}
+	return name
+}
+
+func (p *UsenetProvider) AddNZBFile(ctx context.Context, filename string, data []byte, opts debrid.AddOptions) (debrid.ProviderDownloadID, error) {
+	return p.c.createFromFile(ctx, nzbFileName(filename, opts.Name), data)
+}
+
+// maxNZBBytes bounds an NZB fetched by AddNZBURL.
+const maxNZBBytes = 100 << 20
+
+// AddNZBURL fetches the NZB here and uploads it. A link handed to Premiumize as
+// is would be reported by /job/src as a plain link, so the transfer would be
+// taken for a web download. The link may carry an indexer's API key, so no
+// error includes it.
+func (p *UsenetProvider) AddNZBURL(ctx context.Context, link string, opts debrid.AddOptions) (debrid.ProviderDownloadID, error) {
+	ctx, cancel := context.WithTimeout(ctx, p.c.timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	if err != nil {
+		return "", errors.New("premiumize: add nzb url: not a usable link")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", transportError("fetch nzb", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("premiumize: fetch nzb: HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxNZBBytes+1))
+	if err != nil {
+		return "", transportError("fetch nzb", err)
+	}
+	if len(data) > maxNZBBytes || !bytes.Contains(bytes.ToLower(data[:min(len(data), 4096)]), []byte("<nzb")) {
+		return "", errors.New("premiumize: fetch nzb: the response is not an NZB")
+	}
+	return p.AddNZBFile(ctx, "download.nzb", data, opts)
+}
+
+func (p *UsenetProvider) List(ctx context.Context) ([]debrid.DownloadStatus, error) {
+	return p.list(ctx, kindUsenet)
+}
+
+func (p *UsenetProvider) CheckCached(_ context.Context, hashes []string) (map[string]bool, error) {
+	return notCached(hashes), nil
+}
+
+// AddLink adds a hoster or direct link. A magnet is refused, as it would turn
+// up in the torrent list instead.
+func (p *WebDownloadProvider) AddLink(ctx context.Context, link string, _ debrid.AddOptions) (debrid.ProviderDownloadID, error) {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(link)), "magnet:") {
+		return "", errors.New("premiumize: add link: that is a magnet; add it as a torrent")
+	}
+	return p.c.createFromLink(ctx, link)
+}
+
+func (p *WebDownloadProvider) List(ctx context.Context) ([]debrid.DownloadStatus, error) {
+	return p.list(ctx, kindWeb)
+}
+
+func (p *WebDownloadProvider) CheckCached(_ context.Context, hashes []string) (map[string]bool, error) {
+	return notCached(hashes), nil
+}

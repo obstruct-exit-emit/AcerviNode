@@ -8,7 +8,8 @@ concentrates on what you could not infer from the code alone.
 
 ## What it is, in one paragraph
 
-A self-hosted download client for **debrid services** (TorBox, AllDebrid). It
+A self-hosted download client for **debrid services** (TorBox, AllDebrid,
+Premiumize). It
 impersonates qBittorrent and SABnzbd so Sonarr/Radarr/Lidarr/Readarr can hand it
 grabs, sends them to a debrid provider, waits for the provider to finish, then
 fetches the resolved files to local disk over plain HTTP. One static Go binary
@@ -286,6 +287,10 @@ with two display names). Those are tests that record the decision, not bugs.
 
 - Source lives on Windows at `c:\Code\AcerviNode`; it builds and runs under WSL
   at `/mnt/c/Code/AcerviNode`.
+- **All testing happens in WSL**, including running the app itself. Do not
+  install Go on Windows: Smart App Control blocks the test programs it builds.
+  Run the suites on a copy in the Linux filesystem (exclude `web/node_modules`
+  and `web/dist`), because file permissions under `/mnt/c` are not Linux ones.
 - Go is not on the default PATH in a non-login shell:
   `export PATH=$PATH:/usr/local/go/bin`.
 - The running instance is a **systemd service** on `:7846`, binary at
@@ -402,6 +407,6 @@ Do not propose these; they are settled decisions, not oversights.
 - **No mount, nothing served.** Everything is fetched to local disk. This is the
   biggest difference from decypharr and it is a choice — see `ROADMAP.md` for the
   avenues if it is ever revisited.
-- **Real-Debrid, Premiumize and Debrid-Link are unwritten** purely because no
-  account exists to verify against. Writing them from documentation alone would
-  produce three plausible implementations and no idea which work.
+- **Real-Debrid and Debrid-Link are unwritten** purely because no account
+  exists to verify against. Writing them from documentation alone would produce
+  two plausible implementations and no idea which work.

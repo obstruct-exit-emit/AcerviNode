@@ -95,7 +95,7 @@ configured yet) start working against real TorBox calls right away. See
 ## Adding a second provider
 
 Multi-provider support has shipped, so TorBox isn't the only option. AllDebrid
-works the same way: **Settings → Provider** has a card for every provider this
+and Premiumize work the same way: **Settings → Provider** has a card for every provider this
 build supports, whether or not it's configured yet — paste a key and hit Test.
 
 Two things worth knowing:
@@ -103,6 +103,11 @@ Two things worth knowing:
 - **AllDebrid has no usenet service.** It handles torrents and hoster links
   only, and simply never appears as an option for a usenet add. Keep TorBox
   configured if you want usenet.
+- **Premiumize is new.** It does all three kinds; see
+  [what is still unverified](providers.md#premiumize-internaldebridpremiumize).
+- **After adding your first key to a fresh install**, restart or pick the
+  default provider in Settings. Otherwise Sonarr and Radarr adds can fail with
+  `no provider configured`.
 - **One service can hold two accounts.** Each provider card has an "Add another
   account" action; the entries are fully independent, right down to separate
   rate-limit backoff, so one account being throttled doesn't slow the other.

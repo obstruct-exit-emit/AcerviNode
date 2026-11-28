@@ -20,6 +20,7 @@ import (
 	"github.com/acervinode/acervinode/internal/database"
 	"github.com/acervinode/acervinode/internal/debrid"
 	"github.com/acervinode/acervinode/internal/debrid/alldebrid"
+	"github.com/acervinode/acervinode/internal/debrid/premiumize"
 	"github.com/acervinode/acervinode/internal/debrid/torbox"
 	"github.com/acervinode/acervinode/internal/importer"
 	"github.com/acervinode/acervinode/internal/qbittorrent"
@@ -277,6 +278,12 @@ func newAllDebridProviders(name, apiKey string, requestTimeout time.Duration) (d
 		alldebrid.NewWebDownloadProvider(name, apiKey, alldebrid.WithRequestTimeout(requestTimeout))
 }
 
+// newPremiumizeProviders builds Premiumize's three providers over one shared
+// client.
+func newPremiumizeProviders(name, apiKey string, requestTimeout time.Duration) (debrid.TorrentProvider, debrid.UsenetProvider, debrid.WebDownloadProvider) {
+	return premiumize.NewProviders(name, apiKey, premiumize.WithRequestTimeout(requestTimeout))
+}
+
 // providerConstructor builds one provider's three per-kind implementations
 // from an API key. A provider that doesn't support a kind returns nil for
 // it — nothing here assumes every provider does all three.
@@ -289,8 +296,9 @@ type providerConstructor func(name, apiKey string, requestTimeout time.Duration)
 // in wiring, rather than repeated at each Dynamic*Provider construction as
 // it used to be.
 var knownProviders = map[string]providerConstructor{
-	"torbox":    newTorBoxProviders,
-	"alldebrid": newAllDebridProviders,
+	"torbox":     newTorBoxProviders,
+	"alldebrid":  newAllDebridProviders,
+	"premiumize": newPremiumizeProviders,
 }
 
 // providerCapabilities is which kinds a provider implementation actually
@@ -314,6 +322,8 @@ var knownProviderCapabilities = map[string]providerCapabilities{
 	// that tracks a web download object; see
 	// internal/debrid/alldebrid.WebDownloadProvider for how that maps.
 	"alldebrid": {torrent: true, webdl: true},
+	// One client behind all three: see premiumize.NewProviders.
+	"premiumize": {torrent: true, usenet: true, webdl: true},
 }
 
 // registerProviderEntry builds one provider entry's wrappers and registers

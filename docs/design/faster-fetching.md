@@ -36,8 +36,8 @@ a throttle in settings".)
 - Other engines (aria2, symlink, Download Station).
 - Manual downloads fetched on demand from the UI. Their per-file path is a
   separate route and is left alone.
-- AllDebrid. It keeps today's sequential behaviour until it has been measured
-  (§4.7).
+- AllDebrid and Premiumize. They keep today's sequential behaviour until they
+  have been measured (§4.7).
 
 ---
 
@@ -263,6 +263,8 @@ parallelism for a provider nobody has measured:
 - **TorBox** — torrent, usenet and webdl: allowed once Stage 0 has measured them.
 - **AllDebrid** — F = S = 1, today's behaviour. Its `/v4/link/unlock` per file
   has its own unmeasured limits, and it has no zip or range evidence yet.
+- **Premiumize** — F = S = 1 as well. Added after this plan was written;
+  nothing about parallel fetching has been measured.
 
 ### 4.8 Settings
 

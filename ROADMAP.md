@@ -18,7 +18,7 @@ Sonarr/Radarr integration findings are now fixed, tested and live-verified.
 | [1 — TorBox vertical slice](#phase-1--torbox-vertical-slice-) | TorBox provider, qBittorrent shim, SABnzbd shim | ✅ |
 | [2 — Completed Download Handling](#phase-2--completed-download-handling-) | Fetch resolved files to local disk once a download is done | ✅ |
 | [3 — Native API & UI](#phase-3--native-api--ui-) | Richer `/api/v1`, embedded web UI | ✅ |
-| [4 — Multi-provider](#phase-4--multi-provider-) | Provider-routing refactor, AllDebrid, two accounts per service | ✅ |
+| [4 — Multi-provider](#phase-4--multi-provider-) | Provider-routing refactor, AllDebrid, Premiumize, two accounts per service | ✅ |
 | [5 — Hardening & release](#phase-5--hardening--release-) | systemd unit, packaged Linux binaries, release automation | ✅ |
 | [6 — Full QA pass](#phase-6--full-qa-pass-) | Systematic review + live testing of every existing ability; 3 real bugs found and fixed | ✅ |
 | [7 — Managed vs. Manual downloads](#phase-7--managed-vs-manual-downloads-) | Split the web UI into two tabs by how a download was added, plus discovering items added directly through TorBox | ✅ |
@@ -507,7 +507,7 @@ the day of it. Requested directly: "add ... to road map to fix".
   backed up at startup, so a restart loop can't flush good snapshots out of
   the window. `GET`/`POST /api/v1/settings/backups` plus a Settings → Backup
   tab; the API returns names and sizes but never a snapshot's contents,
-  since one holds every account and both provider keys. Restore is manual and
+  since one holds every account and every provider key. Restore is manual and
   documented. Live-verified: retention pruned 4 to the newest 2, the
   interval retuned without a restart, and a restored snapshot opened clean
   with its rows intact.
@@ -595,27 +595,28 @@ the day of it. Requested directly: "add ... to road map to fix".
   WebDAV first, since that layer is shared by every option above it. Only
   then decide whether NFS/SMB is worth the protocol surface.
 
-- ⏳ **All five debrid services.** TorBox and AllDebrid are done, with any
-  number of accounts on either (`providers.<name>.type`), and everything
+- ⏳ **All five debrid services.** TorBox, AllDebrid and Premiumize are
+  written, with any number of accounts on each (`providers.<name>.type`), and everything
   routes by the provider a download actually belongs to — so adding one is
   implementing the `debrid` interfaces and nothing structural.
 
   Both rdt-client and decypharr support five: Real-Debrid, TorBox,
-  AllDebrid, Premiumize and Debrid-Link. That leaves **Real-Debrid,
-  Premiumize and Debrid-Link** to write, and it is the plainest gap against
-  either of them.
+  AllDebrid, Premiumize and Debrid-Link. That leaves **Real-Debrid and
+  Debrid-Link** to write, and it is the plainest gap against either of them.
+  Premiumize is new and only partly verified — see
+  [Providers](docs/providers.md#premiumize-internaldebridpremiumize) for what
+  is still unverified.
 
   What actually blocks each is an account to verify against, not the code.
   This project's rule has been verify live, never guess, and every provider
   quirk found so far — TorBox's undocumented `cooldown_until`, AllDebrid's
   docs being wrong about its own response shape, the comma-separated-hashes
   claim that is false in practice — was found by making real calls. Writing
-  three providers from documentation alone would produce three plausible
-  implementations and no idea which of them work.
+  providers from documentation alone would produce plausible implementations
+  and no idea which of them work.
 
   So: acquiring a cheap account on each is the actual first task, not a
-  detail. Premiumize is the most useful of the three to have anyway, since it
-  is the only other one of the five that does usenet.
+  detail.
 
 - ⏳ **Download engine choice.** One HTTP fetcher today, with no way to tune
   it. rdt-client ships four engines and the contrast is unflattering.
@@ -979,10 +980,18 @@ outright; and a degraded provider marking live downloads as vanished.
 
 Still open:
 
-- Real-Debrid, Debrid-Link, Premiumize as they become worth the maintenance
+- Real-Debrid and Debrid-Link as they become worth the maintenance
   cost. The plumbing is done and proven, so each is now implementing the
   `debrid` interfaces and having an account to verify against — nothing
   structural.
+- 🟡 **A key added live does not move the default provider.** On a fresh
+  install the default stays on whichever entry registered first, so compat-shim
+  adds fail with `no provider configured` until a restart or a chosen default.
+  Reproduced 2026-11-27.
+- 🟡 **Premiumize folder links holding several files** are refused, because an
+  add returns one id.
+- 💡 The add form says "Not cached" for Premiumize usenet and web links, which
+  it cannot check at all.
 - AllDebrid web downloads, if its saved-links model ever justifies the
   invented lifecycle.
 - 💡 Per-provider detail on `GET /api/v1/status`, which still aggregates

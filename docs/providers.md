@@ -9,7 +9,8 @@ package directly.
 They are separate interfaces rather than one big one because a service
 supports whichever subset it happens to support, and the type system is the
 right place to say so: TorBox implements all four, AllDebrid implements every
-one except `UsenetProvider` because it has no usenet service at all. A
+one except `UsenetProvider` because it has no usenet service at all, and
+Premiumize implements all four. A
 provider simply isn't registered for a kind it can't do, so it never gets
 routed one — see [Multiple providers](#multiple-providers-debridregistry).
 
@@ -153,8 +154,11 @@ landed, and re-sending it would risk a duplicate — and an explicitly named
 provider is never swapped out.
 
 **Routing resolves per kind, not globally.** `default_provider` names one
-entry, but `DefaultNameFor(kind)` falls through to the first registered entry
-that supports that kind when the default doesn't. Without the fallback, making
+entry, but `DefaultNameFor(kind)` falls through, when the default doesn't support the kind, to the first
+registered entry that does *and has credentials*, and only then to the first
+that does at all. The credentials step matters because every known provider
+type is registered whether or not it has a key, so an empty slot would
+otherwise take the kind from a working account. Without the fallback, making
 AllDebrid the default would break usenet outright: every usenet add would
 resolve to a provider with no usenet service and fail, even with TorBox
 configured right beside it. That was found live, doing exactly that.
@@ -2036,6 +2040,70 @@ something real if you trust the docs instead:
   5 and up terminal failure. A cached magnet arrives already ready, skipping
   the transfer codes entirely.
 
+## Premiumize (`internal/debrid/premiumize`)
+
+Does torrents, usenet and web downloads. The API key goes in the
+`Authorization: Bearer` header, never the URL, and CDN download links do not
+contain it.
+
+All of the following was observed against the live API:
+
+- **One transfer list for all three kinds, with no type, infohash or size.**
+  Kind and infohash come from `GET /job/src?id=`: a magnet add redirects to the
+  magnet, an uploaded torrent is named `<infohash>.torrent`, an NZB ends in
+  `.nzb`, and a plain link redirects to itself. Cached per transfer.
+- Size and files come from the finished transfer's `folder_id` (walked), or its
+  `file_id` for a single-file download. Sizes are cached.
+- Failures are **HTTP 200** with `{"status":"error"}`. The `code` is a poor
+  guide: a missing item reports `transient_error`.
+- A finished transfer has `progress: null` and `message: null`.
+- An upload to `transfer/create` uses the multipart field `src`. NZB files are
+  accepted, although the documentation never mentions usenet. An NZB transfer
+  is named after the file, extension included.
+- Adding something already held returns the existing transfer id.
+- A new torrent can be named `Foo` until its metadata resolves; the magnet's
+  `dn` is used instead.
+- Speed and peers exist only inside `message`, for example
+  `0.00 KB/s from 36 peers, 0 Bytes of 0 Bytes, unknown left`.
+- Deleting a finished transfer also deletes its folder.
+- A folder link (seen with Mega) creates nothing and answers
+  `type: "container"` with the links inside. A container of one link is
+  followed; one holding several is refused, as an add returns a single id.
+- A Mega file link becomes an ordinary `directlink` transfer that Premiumize
+  downloads itself, with real `progress` and a message such as
+  `Downloading... 5% done.`. Its `job/src` redirects to a temporary CDN
+  address, not to the original link.
+
+Choices made because of those:
+
+- `Status` shares one listing for two seconds, as there is no single-transfer
+  endpoint.
+- `AddNZBURL` fetches the NZB itself and uploads it. A link handed over as is
+  would be classified as a web download.
+- The first poll of a large account costs one `job/src` call per transfer, plus
+  folder listings for finished ones.
+- Cache checks work for torrents only; usenet and web download checks are given
+  an MD5 of the link, which Premiumize cannot use, so they answer false.
+
+**Not offered:** metadata previews (`torrent-info`), so the add form says the
+provider has none.
+
+**Verified end to end** (2026-11-27, WSL): a cached magnet added through the
+qBittorrent shim was fetched to disk with matching checksums, and a one-file
+Mega folder was added through the dashboard API.
+
+**Not verified:**
+
+- A torrent actually moving, and speed units other than KB. (Non-zero
+  progress has been seen on a web download only.)
+- A folder link holding more than one file.
+- The `queued` and `seeding` statuses.
+- A successful NZB download (the test NZB pointed at nothing).
+- Whether deleting a single-file transfer also removes the file.
+- Nested folders on a real release.
+- Rate limiting: no limits are documented and none was provoked.
+- A real \*arr application, and the SABnzbd shim.
+
 ## Auth: login accounts and roles
 
 The API key (`config.yaml`'s `api_key`) has always been AcerviNode's only
@@ -2288,7 +2356,9 @@ so without an explicit URL the admin would have no obvious next step.
 
 That's all. Nothing in `internal/qbittorrent`, `internal/sabnzbd`,
 `internal/database` or `internal/api` needs touching — that's the point of the
-interface seam, and adding AllDebrid changed none of them.
+interface seam. Adding AllDebrid changed none of them; adding Premiumize did
+lead to one change in `debrid.Registry`, to stop an unconfigured slot winning
+a kind.
 
 A few things worth knowing before writing the client, all learned the
 expensive way:

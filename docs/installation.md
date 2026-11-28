@@ -187,7 +187,7 @@ both:
 | File | Holds |
 | --- | --- |
 | `<data_dir>/acervinode.db` | Download history, per-file records, discovery state |
-| `config.yaml` | Every setting, both provider API keys, the AcerviNode API key, and every login account |
+| `config.yaml` | Every setting, every provider API key, the AcerviNode API key, and every login account |
 
 Only the second is hard to reconstruct, which is why both are copied. A
 snapshot of the database alone would restore your history and leave you locked
@@ -255,7 +255,7 @@ Two things worth knowing before you do:
   live in that file. It also restores the provider keys as they were, so a key
   you have rotated since would go back to the old one.
 - **A snapshot is credential material.** The `.yaml` half is a plaintext copy
-  of both provider API keys and every password hash. Treat it exactly as you
+  of every provider API key and every password hash. Treat it exactly as you
   would `config.yaml` itself when copying it anywhere.
 
 Copy snapshots somewhere off the machine if they are meant to survive losing

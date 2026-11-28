@@ -57,8 +57,9 @@ protocol-bridging trick here, TorBox genuinely does usenet downloads.
 service has one: AllDebrid has no usenet service at all, so an instance with
 only AllDebrid configured still mounts this shim (both shims are always
 mounted — see [Providers](providers.md#live-settings)) but every add fails with
-no provider available. TorBox is currently the only implemented provider that
-does usenet. Routing resolves per kind, so configuring both and setting
+no provider available. TorBox and Premiumize do usenet; Premiumize's has not
+yet been seen to complete a real NZB (see
+[Providers](providers.md#premiumize-internaldebridpremiumize)). Routing resolves per kind, so configuring both and setting
 AllDebrid as `default_provider` does **not** break usenet adds — they fall
 through to whichever configured provider actually supports the kind, see
 [Providers](providers.md#multiple-providers-debridregistry).

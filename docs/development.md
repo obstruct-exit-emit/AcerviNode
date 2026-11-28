@@ -109,6 +109,11 @@ npm run dev      # Vite dev server on its own port, proxies /api to :7846
 npm run build    # production build into web/dist, embedded on the next go build
 ```
 
+> **Run the tests on Linux** (WSL works). Some assume Linux path separators and
+> file permissions and fail on Windows, and Windows Smart App Control can block
+> the unsigned test programs Go builds. From WSL, copy the tree into the Linux
+> filesystem first: permissions under `/mnt/c` do not behave like Linux.
+>
 > **Windows note:** developed on Windows day to day; the backend is plain Go and
 > builds fine here, and every feature (including Completed Download Handling —
 > plain HTTP, no FUSE) runs the same on Windows as on Linux. Production deployment
@@ -125,6 +130,7 @@ internal/debrid/           provider interfaces (Torrent/Usenet/WebDownload/
                             Account/TorrentInfo), the Registry, shared types
     torbox/                  TorBox client + all three provider adapters
     alldebrid/               AllDebrid client + torrent and web-download adapters
+    premiumize/              Premiumize client + all three provider adapters
 internal/backup/          scheduled VACUUM INTO snapshots of the database
 internal/tlscert/          self-signed certificate generation for the HTTPS listener
 internal/importer/        Completed Download Handling: fetches provider_completed

@@ -1641,10 +1641,14 @@ func TestDefaultProviderWithEveryKindDisabled(t *testing.T) {
 	if registry.DefaultTorrent() == nil {
 		t.Error("DefaultTorrent() = nil; a torrent add would have nowhere to go")
 	}
-	// Usenet has no home at all now, and must say so rather than resolving
-	// to a provider that can't do it.
-	if got := registry.DefaultNameFor(debrid.KindUsenet); got != "" {
-		t.Errorf("DefaultNameFor(usenet) = %q, want empty — no provider handles usenet", got)
+	// No configured provider does usenet now. What resolves must still be one
+	// that can: premiumize's empty slot, never the switched-off torbox or
+	// alldebrid, which has no usenet.
+	if got := registry.DefaultNameFor(debrid.KindUsenet); got != "premiumize" {
+		t.Errorf("DefaultNameFor(usenet) = %q, want the unconfigured premiumize slot", got)
+	}
+	if p := registry.DefaultUsenet(); p == nil || p.Configured() {
+		t.Errorf("DefaultUsenet() = %v, want an unconfigured slot", p)
 	}
 }
 

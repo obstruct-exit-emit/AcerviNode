@@ -199,45 +199,46 @@ func (r *Registry) Default() string {
 func (r *Registry) DefaultTorrent() *DynamicTorrentProvider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if p, ok := r.torrent[r.fallback]; ok {
-		return p
-	}
-	for _, n := range r.order {
-		if p, ok := r.torrent[n]; ok {
-			return p
-		}
-	}
-	return nil
+	return r.torrent[defaultName(r, r.torrent)]
 }
 
 // DefaultUsenet is DefaultTorrent's usenet counterpart.
 func (r *Registry) DefaultUsenet() *DynamicUsenetProvider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if p, ok := r.usenet[r.fallback]; ok {
-		return p
-	}
-	for _, n := range r.order {
-		if p, ok := r.usenet[n]; ok {
-			return p
-		}
-	}
-	return nil
+	return r.usenet[defaultName(r, r.usenet)]
 }
 
 // DefaultWebDL is DefaultTorrent's web-download counterpart.
 func (r *Registry) DefaultWebDL() *DynamicWebDownloadProvider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if p, ok := r.webdl[r.fallback]; ok {
-		return p
+	return r.webdl[defaultName(r, r.webdl)]
+}
+
+// defaultName resolves one kind: the default if it does that kind; otherwise
+// the first provider that does and has credentials; otherwise the first that
+// does at all. Every known provider type is registered, keyed or not, so
+// without the middle step an empty slot earlier in the order takes the kind
+// from a working account. Callers hold r.mu.
+func defaultName[P interface{ Configured() bool }](r *Registry, wrappers map[string]P) string {
+	if _, ok := wrappers[r.fallback]; ok {
+		return r.fallback
 	}
+	first := ""
 	for _, n := range r.order {
-		if p, ok := r.webdl[n]; ok {
-			return p
+		p, ok := wrappers[n]
+		if !ok {
+			continue
+		}
+		if p.Configured() {
+			return n
+		}
+		if first == "" {
+			first = n
 		}
 	}
-	return nil
+	return first
 }
 
 // DefaultNameFor is which provider name DefaultTorrent and friends resolve
@@ -247,24 +248,13 @@ func (r *Registry) DefaultNameFor(kind Kind) string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	var has func(string) bool
 	switch kind {
 	case KindTorrent:
-		has = func(n string) bool { _, ok := r.torrent[n]; return ok }
+		return defaultName(r, r.torrent)
 	case KindUsenet:
-		has = func(n string) bool { _, ok := r.usenet[n]; return ok }
+		return defaultName(r, r.usenet)
 	case KindWebDL:
-		has = func(n string) bool { _, ok := r.webdl[n]; return ok }
-	default:
-		return ""
-	}
-	if has(r.fallback) {
-		return r.fallback
-	}
-	for _, n := range r.order {
-		if has(n) {
-			return n
-		}
+		return defaultName(r, r.webdl)
 	}
 	return ""
 }

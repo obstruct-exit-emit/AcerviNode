@@ -658,22 +658,23 @@ export function Settings({ apiKey }: Props) {
   // service is a distinct entry, so anything unrecognised is shown as-is
   // rather than guessed at.
   const providerLabel = (name: string) =>
-    ({ torbox: 'TorBox', alldebrid: 'AllDebrid' } as Record<string, string>)[name] ?? name
+    ({ torbox: 'TorBox', alldebrid: 'AllDebrid', premiumize: 'Premiumize' } as Record<string, string>)[name] ??
+    name
 
   // Display order, curated by provider *type*, most capable first — TorBox
-  // handles all three kinds, AllDebrid two. Deliberately a fixed list rather
+  // and Premiumize handle all three kinds, AllDebrid two. Deliberately a fixed list rather
   // than something derived: "which provider should I reach for first" is a
   // judgement about the services, not something a capability count can
   // settle, and it stays put as more are added.
   //
   // Sorted on type rather than entry name so a second account sits with its
-  // own service (torbox, torbox-work, then alldebrid) instead of being
+  // own service (torbox, torbox-work, then premiumize) instead of being
   // scattered alphabetically. A type missing from the list sorts last rather
   // than breaking, so adding a provider without touching this still works.
   //
   // Ordering here is presentation only. The registry's own order is what
   // drives fallback routing and is left alone.
-  const providerTypeOrder = ['torbox', 'alldebrid']
+  const providerTypeOrder = ['torbox', 'premiumize', 'alldebrid']
   const providerRank = (p: ProviderSetting) => {
     const i = providerTypeOrder.indexOf(p.type || p.name)
     return i === -1 ? providerTypeOrder.length : i
