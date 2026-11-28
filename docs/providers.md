@@ -153,6 +153,14 @@ that sentinel is retried — any other failure might mean the add partly
 landed, and re-sending it would risk a duplicate — and an explicitly named
 provider is never swapped out.
 
+**A default with no credentials is passed over, not repointed.** Adds from
+the native API and both compat shims go to the first provider that has a key,
+while `default_provider` stays as set: the Settings page shows the mismatch,
+and keying the default brings adds back to it. This is what a fresh install
+relies on, where the default is just whichever entry registered first. It also
+means clearing the default's key sends new \*arr grabs to another configured
+account rather than failing them.
+
 **Routing resolves per kind, not globally.** `default_provider` names one
 entry, but `DefaultNameFor(kind)` falls through, when the default doesn't support the kind, to the first
 registered entry that does *and has credentials*, and only then to the first

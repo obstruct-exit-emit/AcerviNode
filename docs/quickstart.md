@@ -105,9 +105,7 @@ Two things worth knowing:
   configured if you want usenet.
 - **Premiumize is new.** It does all three kinds; see
   [what is still unverified](providers.md#premiumize-internaldebridpremiumize).
-- **After adding your first key to a fresh install**, restart or pick the
-  default provider in Settings. Otherwise Sonarr and Radarr adds can fail with
-  `no provider configured`.
+
 - **One service can hold two accounts.** Each provider card has an "Add another
   account" action; the entries are fully independent, right down to separate
   rate-limit backoff, so one account being throttled doesn't slow the other.

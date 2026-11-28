@@ -216,13 +216,21 @@ func (r *Registry) DefaultWebDL() *DynamicWebDownloadProvider {
 	return r.webdl[defaultName(r, r.webdl)]
 }
 
-// defaultName resolves one kind: the default if it does that kind; otherwise
-// the first provider that does and has credentials; otherwise the first that
-// does at all. Every known provider type is registered, keyed or not, so
-// without the middle step an empty slot earlier in the order takes the kind
-// from a working account. Callers hold r.mu.
+// defaultName resolves one kind. In order: the default, if it does the kind
+// and has credentials; the first provider that does and has them; the default
+// anyway; the first that does the kind at all.
+//
+// Every known provider type is registered, keyed or not, and a fresh install's
+// default is simply whichever registered first. Without the credential checks
+// an empty slot takes adds from a working account: a key pasted into a running
+// instance left every *arr add failing until a restart.
+//
+// Only resolution is affected. The default setting itself (Default) is left
+// alone, so keying that provider brings adds straight back to it. Callers hold
+// r.mu.
 func defaultName[P interface{ Configured() bool }](r *Registry, wrappers map[string]P) string {
-	if _, ok := wrappers[r.fallback]; ok {
+	chosen, hasKind := wrappers[r.fallback]
+	if hasKind && chosen.Configured() {
 		return r.fallback
 	}
 	first := ""
@@ -237,6 +245,9 @@ func defaultName[P interface{ Configured() bool }](r *Registry, wrappers map[str
 		if first == "" {
 			first = n
 		}
+	}
+	if hasKind {
+		return r.fallback
 	}
 	return first
 }

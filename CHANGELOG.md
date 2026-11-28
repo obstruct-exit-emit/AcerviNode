@@ -24,6 +24,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Sonarr and Radarr adds failed with `no provider configured` after a key
+  was added to a fresh install.** The default stayed on whichever provider
+  registered first, which had no key. The dashboard's add already passed over
+  such a default; the compat shims did not. The registry now does it for all of
+  them. Clearing the default's key therefore sends new grabs to another
+  configured account.
 - **A provider slot with no key could take over a kind.** When the default
   provider did not do a kind, the next one registered got it, configured or
   not. A configured provider is now preferred.

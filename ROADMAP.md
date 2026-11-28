@@ -984,10 +984,7 @@ Still open:
   cost. The plumbing is done and proven, so each is now implementing the
   `debrid` interfaces and having an account to verify against — nothing
   structural.
-- 🟡 **A key added live does not move the default provider.** On a fresh
-  install the default stays on whichever entry registered first, so compat-shim
-  adds fail with `no provider configured` until a restart or a chosen default.
-  Reproduced 2026-11-27.
+
 - 🟡 **Premiumize folder links holding several files** are refused, because an
   add returns one id.
 - 💡 The add form says "Not cached" for Premiumize usenet and web links, which

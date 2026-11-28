@@ -39,10 +39,21 @@ func TestDefaultFallThroughPrefersAConfiguredProvider(t *testing.T) {
 		t.Errorf("DefaultNameFor(usenet) with no key anywhere = %q, want premiumize", got)
 	}
 
-	// An explicit default is honoured even before it has a key.
+	// A default with no key gives way to a configured provider, without the
+	// setting being repointed.
 	r.SetDefault("premiumize")
-	if got := r.DefaultNameFor(KindWebDL); got != "premiumize" {
-		t.Errorf("DefaultNameFor(webdl) = %q, want the chosen default", got)
+	if got := r.DefaultNameFor(KindWebDL); got != "torbox" {
+		t.Errorf("DefaultNameFor(webdl) = %q, want torbox while the default has no key", got)
+	}
+	if got := r.Default(); got != "premiumize" {
+		t.Errorf("Default() = %q, want the setting left alone", got)
+	}
+
+	// With no key anywhere for the kind, the default is what is reported.
+	tw.Set(nil)
+	r.SetDefault("torbox")
+	if got := r.DefaultNameFor(KindWebDL); got != "torbox" {
+		t.Errorf("DefaultNameFor(webdl) = %q with no key anywhere, want the default", got)
 	}
 }
 
