@@ -985,10 +985,20 @@ Still open:
   `debrid` interfaces and having an account to verify against — nothing
   structural.
 
-- 🟡 **Premiumize folder links holding several files** are refused, because an
-  add returns one id.
-
-
+- 🟡 **Work out how to properly download a multi-file folder.** A Premiumize
+  folder link (Mega) currently adds one separate download per file. That is a
+  first answer, tested only against a stand-in. Still to settle:
+  - Run it against a real folder with several files; only a one-file folder
+    has been seen live.
+  - Whether it should instead be **one download** holding all the files. As it
+    stands, each Managed file lands in its own directory, so an album or a
+    season is split apart and the folder's name and layout are lost.
+  - Files with the same name from different subfolders would share a
+    directory.
+  - Folders inside folders are not followed, and more than 100 files are
+    refused.
+  - How a partly failed folder should be shown and retried, beyond the error
+    on the add form.
 - AllDebrid web downloads, if its saved-links model ever justifies the
   invented lifecycle.
 - 💡 Per-provider detail on `GET /api/v1/status`, which still aggregates

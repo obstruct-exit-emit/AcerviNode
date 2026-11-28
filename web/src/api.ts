@@ -215,6 +215,13 @@ export function addUsenet(
   return request('/api/v1/downloads/usenet', apiKey, { method: 'POST', body: form })
 }
 
+// ContainerOutcome is present when the link added was a folder.
+interface ContainerOutcome {
+  container_added?: number
+  container_failed?: number
+  container_error?: string
+}
+
 // addWebDownload submits a direct hoster link (Mega, 1Fichier, Mediafire, and
 // ~160 others TorBox's Web Downloads service supports) — link-only, unlike
 // addTorrent/addUsenet: there's no file-upload variant for this endpoint
@@ -227,10 +234,20 @@ export function addWebDownload(apiKey: string, input: { link: string; category?:
   if (input.provider) body.set('provider', input.provider)
   if (input.deleteAfterFetch !== undefined) body.set('delete_after_fetch', String(input.deleteAfterFetch))
   if (input.keepFiles !== undefined) body.set('keep_files', String(input.keepFiles))
-  return request('/api/v1/downloads/webdl', apiKey, {
+  return request<Download & ContainerOutcome>('/api/v1/downloads/webdl', apiKey, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
+  }).then((added) => {
+    // A folder link adds one download per file. A partial failure is reported
+    // as a failure so it is not mistaken for the whole folder; adding the
+    // link again leaves what is already there and retries the rest.
+    if (added.container_failed) {
+      throw new Error(
+        `added ${added.container_added} of ${(added.container_added ?? 0) + added.container_failed} files; add the link again to retry the rest (${added.container_error ?? 'unknown error'})`,
+      )
+    }
+    return added
   })
 }
 

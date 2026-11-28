@@ -2101,7 +2101,9 @@ All of the following was observed against the live API:
 - Deleting a finished transfer also deletes its folder.
 - A folder link (seen with Mega) creates nothing and answers
   `type: "container"` with the links inside. A container of one link is
-  followed; one holding several is refused, as an add returns a single id.
+  followed. One holding several comes back from `AddLink` as a
+  `debrid.ContainerError` listing them, and the native add makes one download
+  per link (see [API](api.md#folder-links)).
 - A Mega file link becomes an ordinary `directlink` transfer that Premiumize
   downloads itself, with real `progress` and a message such as
   `Downloading... 5% done.`. Its `job/src` redirects to a temporary CDN
@@ -2150,7 +2152,8 @@ progress never going backwards.
 **Not verified:**
 
 - Speeds in GB/s, and a time left in hours or days.
-- A folder link holding more than one file.
+- A real folder link holding more than one file. Handling it is covered by
+  tests against the response shape seen for a one-file folder.
 - The `queued` and `seeding` statuses.
 - A real indexer's NZB, as opposed to SABnzbd's test posts.
 - When a repeated NZB is accepted and when it is refused.

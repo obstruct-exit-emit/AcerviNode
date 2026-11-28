@@ -488,13 +488,43 @@ func (s *Server) handleAddWebDownload(w http.ResponseWriter, r *http.Request) {
 	chosenByCaller := r.FormValue("provider") != ""
 
 	providerName, id, err := s.addWebLink(ctx, providerName, link, chosenByCaller)
+	shared := database.Download{
+		Provider: providerName,
+		Kind:     database.KindWebDL,
+		Category: category,
+		// Manual by default (no *arr-facing shim exists for this kind at
+		// all -- see database.KindWebDL -- so this never happens on its own
+		// the way a torrent/usenet Managed download can), or Managed if an
+		// admin explicitly requested it -- see resolveAddedVia.
+		AddedVia: addedVia,
+		// nil for a Manual add and for an *arr's own add -- see
+		// resolveManagedOptions.
+		DeleteAfterFetch: deleteAfterFetch,
+		KeepFiles:        keepFiles,
+	}
+	var container *debrid.ContainerError
+	if errors.As(err, &container) {
+		s.addContainer(w, r, shared, container.Links)
+		return
+	}
 	if err != nil {
 		writeProviderError(w, "web download", err)
 		return
 	}
-	p := s.registry.WebDL(providerName)
 
-	status, statusErr := p.Status(ctx, id)
+	d, existed, err := s.storeWebDownload(ctx, shared, id, link)
+	if err != nil {
+		slog.Error("api: store new web download failed", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	s.writeAddResponse(w, d, existed)
+}
+
+// storeWebDownload records a web download the provider has just accepted, with
+// shared's provider, category and Managed settings.
+func (s *Server) storeWebDownload(ctx context.Context, shared database.Download, id debrid.ProviderDownloadID, link string) (*database.Download, bool, error) {
+	status, statusErr := s.registry.WebDL(shared.Provider).Status(ctx, id)
 	if statusErr != nil {
 		slog.Warn("api: provider status not yet available after web download add, using fallback", "id", id, "error", statusErr)
 		status = debrid.DownloadStatus{ID: id, Name: link, State: debrid.StateQueued}
@@ -503,43 +533,95 @@ func (s *Server) handleAddWebDownload(w http.ResponseWriter, r *http.Request) {
 		status.Name = link
 	}
 
-	d := &database.Download{
-		ID:                 uuid.NewString(),
-		Provider:           providerName,
-		ProviderDownloadID: string(id),
-		Kind:               database.KindWebDL,
-		Hash:               strings.ToLower(status.Hash),
-		Name:               status.Name,
-		Category:           category,
-		SizeBytes:          status.SizeBytes,
-		State:              database.LocalStateFromProvider(status.State),
-		// A provider can report a failure the instant it accepts an add,
-		// and a row born in StateError needs its reason like any other --
-		// see database.ProviderErrorMessage.
-		ErrorMessage: database.ProviderErrorMessage(status.State, status.RawState),
-		Progress:     status.Progress,
-		// Source is the link itself — always present, since there's no
-		// file-upload variant for this kind — so handleReAddDownload can
-		// always resubmit it, unlike torrent/usenet where a file-uploaded
-		// download has no Source to re-add from.
-		Source: link,
-		// Manual by default (no *arr-facing shim exists for this kind at
-		// all — see database.KindWebDL — so this never happens on its own
-		// the way a torrent/usenet Managed download can), or Managed if an
-		// admin explicitly requested it — see resolveAddedVia.
-		AddedVia: addedVia,
-		// nil for a Manual add and for an *arr's own add — see
-		// resolveManagedOptions.
-		DeleteAfterFetch: deleteAfterFetch,
-		KeepFiles:        keepFiles,
-	}
-	d, existed, err := s.existingOrInsert(ctx, providerName, string(id), d)
-	if err != nil {
-		slog.Error("api: store new web download failed", "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	d := shared
+	d.ID = uuid.NewString()
+	d.ProviderDownloadID = string(id)
+	d.Hash = strings.ToLower(status.Hash)
+	d.Name = status.Name
+	d.SizeBytes = status.SizeBytes
+	d.State = database.LocalStateFromProvider(status.State)
+	// A provider can report a failure the instant it accepts an add, and a row
+	// born in StateError needs its reason like any other -- see
+	// database.ProviderErrorMessage.
+	d.ErrorMessage = database.ProviderErrorMessage(status.State, status.RawState)
+	d.Progress = status.Progress
+	// Source is the link itself -- always present, since there's no
+	// file-upload variant for this kind -- so handleReAddDownload can always
+	// resubmit it, unlike torrent/usenet where a file-uploaded download has no
+	// Source to re-add from.
+	d.Source = link
+	return s.existingOrInsert(ctx, shared.Provider, string(id), &d)
+}
+
+// maxContainerLinks bounds one folder add. Each link is its own provider call
+// and its own download, so a very large folder would spend the account's rate
+// limit and flood the list.
+const maxContainerLinks = 100
+
+// containerResponse is the first download a folder add made, plus how the rest
+// went.
+type containerResponse struct {
+	downloadResponse
+	Added  int    `json:"container_added"`
+	Failed int    `json:"container_failed,omitempty"`
+	Error  string `json:"container_error,omitempty"`
+}
+
+// addContainer adds each link of a folder as its own download, with its own
+// progress and its own Re-add. They go to the provider that listed them. One
+// failing does not stop the rest, except a rate limit.
+func (s *Server) addContainer(w http.ResponseWriter, r *http.Request, shared database.Download, links []string) {
+	ctx := r.Context()
+	if len(links) > maxContainerLinks {
+		http.Error(w, fmt.Sprintf("this folder holds %d files; %d is the most that can be added at once, so add the files' own links in batches", len(links), maxContainerLinks), http.StatusBadRequest)
 		return
 	}
-	s.writeAddResponse(w, d, existed)
+	provider := s.registry.WebDL(shared.Provider)
+
+	var (
+		first   *database.Download
+		added   int
+		failure error
+	)
+	for _, link := range links {
+		id, err := provider.AddLink(ctx, link, debrid.AddOptions{})
+		if err == nil {
+			var d *database.Download
+			d, _, err = s.storeWebDownload(ctx, shared, id, link)
+			if err == nil {
+				added++
+				if first == nil {
+					first = d
+				}
+				continue
+			}
+		}
+		slog.Warn("api: a link in a folder could not be added", "provider", shared.Provider, "error", err)
+		if failure == nil {
+			failure = err
+		}
+		if errors.Is(err, debrid.ErrRateLimited) || ctx.Err() != nil {
+			break
+		}
+	}
+	if first == nil {
+		writeProviderError(w, "web download", failure)
+		return
+	}
+
+	live, _ := s.db.LiveStatus(first.ID)
+	fetchProgress, hasFetchProgress := s.db.FetchProgress(first.ID)
+	response := containerResponse{
+		downloadResponse: toDownloadResponse(first, live, fetchProgress, hasFetchProgress),
+		Added:            added,
+		// Everything not added, including links never tried.
+		Failed: len(links) - added,
+	}
+	if failure != nil {
+		response.Error = failure.Error()
+	}
+	w.WriteHeader(http.StatusCreated)
+	writeJSON(w, response)
 }
 
 // handleReAddDownload implements POST /api/v1/downloads/{id}/retry's

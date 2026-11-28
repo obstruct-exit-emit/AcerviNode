@@ -47,7 +47,7 @@ necessarily exist yet: `GET /api/v1/health`, `GET /api/v1/auth/status`,
 | `GET` | `/api/v1/downloads` | Every download — torrent, usenet, or web download — most recently added first. Optional `?added_via=arr\|manual` scopes to just the web UI's Managed or Manual tab (see [Providers](providers.md#managed-vs-manual)); omitted or unrecognized returns everything |
 | `POST` | `/api/v1/downloads/torrent` | Adds a torrent directly — `multipart/form-data` with either `magnet` or an uploaded `file` (a `.torrent`), plus optional `category` and `added_via` (admin-only, see below). Returns the created download, 201 (or 200 if the provider deduped it to one already tracked — see below) . `magnet` also accepts a **bare infohash** — 40 hex characters for v1, 64 for v2, or the 32-character base32 spelling of a v1 hash (uppercase), which is converted to hex — wrapped into a magnet URI before it reaches a provider. A hash on its own is what an indexer or another client often shows you, and `GET .../torrent/info` already previewed one directly, so previewing by hash worked while adding the same hash was refused by the provider as an invalid magnet|
 | `POST` | `/api/v1/downloads/usenet` | Adds an NZB directly — `multipart/form-data` with either `url` or an uploaded `file` (a `.nzb`), plus optional `category` and `added_via`. Same response shape/status codes as the torrent endpoint. Premiumize can refuse an NZB it has had before, which answers `502` unless a copy is still listed (see [Providers](providers.md#premiumize-internaldebridpremiumize)) |
-| `POST` | `/api/v1/downloads/webdl` | Adds a direct hoster link (Mega, 1Fichier, Mediafire, and ~160 others — see [Providers](providers.md#web-downloads)) — `application/x-www-form-urlencoded` body with `link` (required) and optional `category`/`added_via`. Link-only, no file-upload variant. Same response shape/status codes as the other two add endpoints |
+| `POST` | `/api/v1/downloads/webdl` | Adds a direct hoster link (Mega, 1Fichier, Mediafire, and ~160 others — see [Providers](providers.md#web-downloads)) — `application/x-www-form-urlencoded` body with `link` (required) and optional `category`/`added_via`. Link-only, no file-upload variant. Same response shape/status codes as the other two add endpoints. A [folder link](#folder-links) can add several downloads |
 | `GET` | `/api/v1/downloads/{id}` | One download's detail plus its file list — backs the web UI's per-download detail view. Files are queried live from the provider on every call, not cached locally (see below) |
 | `GET` | `/api/v1/downloads/{id}/files/{fileId}/link` | Resolves a direct, provider-hosted download URL for one file — `fileId` is a file's `provider_file_id` from the download's `files` array. Fresh on every call, not cached; the URL is the provider's own CDN link, good for a browser to download straight from (no `Authorization` header needed for that second request — it's not one of ours). `503` if the relevant provider isn't configured; `502` for any other provider-side failure |
 | `GET` | `/api/v1/downloads/{id}/zip-link` | Same idea, but one URL for every file at once, zipped provider-side — an explicit opt-in for a single archive instead of downloading files individually (see [Direct file downloads](#direct-file-downloads)). Same error shape as the per-file endpoint above |
@@ -316,6 +316,21 @@ The transformation is shown, not silent, and one click restores what was
 pasted, which then stays restored rather than being decoded straight back.
 Again this is the web UI only; the endpoints receive whatever the caller
 sends.
+
+### Folder links
+
+Some providers answer a folder link with the links inside it (Premiumize, for
+a Mega folder). `POST /api/v1/downloads/webdl` then adds **one download per
+file**, each with its own progress and Re-add, all with the request's
+category and Managed settings, on the provider that listed them.
+
+The response is `201` with the first download, plus `container_added` and, if
+anything was left out, `container_failed` and `container_error`. One failing
+link does not stop the rest; a rate limit does. Sending the folder link again
+keeps what is already there and retries the rest. If nothing could be added
+the first failure is returned as an ordinary error. A folder of more than 100
+files is refused with `400` and nothing is added. A folder inside a folder
+is not followed and counts as a failure.
 
 ### Batches
 

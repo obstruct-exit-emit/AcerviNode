@@ -47,6 +47,17 @@ var ErrHostNotSupported = errors.New("debrid: provider does not support this fil
 // torrent.
 var ErrTorrentInfoUnsupported = errors.New("debrid: provider does not support torrent info previews")
 
+// ContainerError is an AddLink of a link that stands for several others, such
+// as a folder. Nothing was added. An add returns one id, so the caller adds
+// each of Links itself.
+type ContainerError struct {
+	Links []string
+}
+
+func (e *ContainerError) Error() string {
+	return fmt.Sprintf("debrid: this holds %d links, each of which has to be added on its own", len(e.Links))
+}
+
 // ErrCacheCheckUnsupported is a CheckCached that cannot be answered, as
 // opposed to one answering "not cached". The preview endpoints report it as
 // unsupported, so the add form says nothing rather than "not cached".

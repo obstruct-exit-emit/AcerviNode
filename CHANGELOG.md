@@ -8,14 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A folder link holding several files adds one download per file** (up to
+  100). Premiumize's reply to a Mega folder used to be refused.
 - **Premiumize previews cached torrents** on the add form: name, size and
   files.
 - **The setup wizard offers TorBox, Premiumize or AllDebrid**, not only
   TorBox, and the add form no longer names TorBox.
 - **Premiumize** as a third provider: torrents, usenet and web downloads. Its
   response shapes were checked against the live API, which differs from the
-  documentation in several places. A folder link holding one file is followed
-  to that file. A cached torrent has been fetched to disk through the
+  documentation in several places. A folder link adds one download per file. A cached torrent has been fetched to disk through the
   qBittorrent shim, and NZBs by file and by link through both the SABnzbd shim
   and the dashboard; no real *arr app has been tried. See docs/providers.md
   for what is unverified.

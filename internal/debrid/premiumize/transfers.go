@@ -501,19 +501,16 @@ type created struct {
 	Content []string `json:"content"` // the links inside a "container"
 }
 
-// containerError explains a "container" that cannot be added. An add returns
-// one id, so only a container of one link can be followed.
-func containerError(links int) error {
-	return fmt.Errorf("premiumize: add: this holds %d links and only one can be added at a time; add each file's own link", links)
-}
-
 func (c *client) accepted(out created, err error) (debrid.ProviderDownloadID, error) {
 	c.forgetListing()
 	if err != nil {
 		return "", fmt.Errorf("premiumize: add: %w", err)
 	}
 	if out.Type == "container" {
-		return "", containerError(len(out.Content))
+		if len(out.Content) == 0 {
+			return "", errors.New("premiumize: add: this holds nothing that can be added")
+		}
+		return "", &debrid.ContainerError{Links: out.Content}
 	}
 	if out.ID == "" {
 		return "", errors.New("premiumize: add: no transfer id in response")
@@ -526,7 +523,8 @@ func (c *client) accepted(out created, err error) (debrid.ProviderDownloadID, er
 //
 // A folder link (observed with Mega, not only the .dlc/.ccf/.rsdf files the
 // documentation mentions) creates nothing and answers with the links inside.
-// A folder holding one is followed, once.
+// A folder holding one is followed, once; one holding several comes back as a
+// debrid.ContainerError.
 func (c *client) createFromLink(ctx context.Context, src string) (debrid.ProviderDownloadID, error) {
 	var out created
 	err := c.post(ctx, "/transfer/create", url.Values{"src": {src}}, &out)

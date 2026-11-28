@@ -229,7 +229,7 @@ func TestAddNZBFile_NamesTheUploadAfterTheJob(t *testing.T) {
 
 // A Mega folder link comes back as a "container". With one file inside, that
 // file is what was asked for. With several there is only one id to return, so
-// the add is refused rather than dropping all but one.
+// the links are handed back for the caller to add one by one.
 func TestAddLink_Folder(t *testing.T) {
 	_, _, _, wp := setup(t)
 	ctx := context.Background()
@@ -239,8 +239,9 @@ func TestAddLink_Folder(t *testing.T) {
 		t.Errorf("one-file folder: id = %q, err = %v, want the file's transfer", id, err)
 	}
 	_, err = wp.AddLink(ctx, "https://host.invalid/folder/two", debrid.AddOptions{})
-	if err == nil || !strings.Contains(err.Error(), "2 links") {
-		t.Errorf("two-file folder: err = %v, want a refusal saying how many", err)
+	var container *debrid.ContainerError
+	if !errors.As(err, &container) || len(container.Links) != 2 || container.Links[1] != "https://host.invalid/b" {
+		t.Errorf("two-file folder: err = %v, want a ContainerError with both links", err)
 	}
 	if _, err = wp.AddLink(ctx, "https://host.invalid/folder/nested", debrid.AddOptions{}); err == nil {
 		t.Error("a folder that only leads to a folder: err = nil, want a refusal")
