@@ -2079,14 +2079,18 @@ All of the following was observed against the live API:
   does not handle the message either.
 - Premiumize repairs and unpacks a RAR post: the finished folder held the
   extracted file, not the archives.
-- A running NZB reports `Loading...`, `Grabbing...`,
-  `80% of 109.64 MB. ETA is 0:00:01`, `Moving to cloud`, then
-  `File 1 of  2: 0 B of 95.37 MB uploaded`, during which `progress` starts
-  again from 0.
+- A running NZB reports `Loading...`, `Grabbing...`, then
+  `42% of 1086.06 MB. ETA is 0:00:08`. A 1000 MB post sat at `0%` for most of
+  its download, with only the ETA moving.
+- Once downloaded, torrents and NZBs both report `Queued...` or
+  `Moving to cloud`, then `File 1 of  2: 174.75 MB of 953.67 MB uploaded`,
+  and `progress` **starts again from 0** for that upload. Sizes are for one
+  file there. Units are binary.
 - A new torrent can be named `Foo` until its metadata resolves; the magnet's
   `dn` is used instead.
-- Speed and peers exist only inside `message`, for example
-  `0.00 KB/s from 36 peers, 0 Bytes of 0 Bytes, unknown left`.
+- A torrent's speed, peers, size and time left exist only inside `message`,
+  for example `30.34 MB/s from 20 peers, 155.3 MB of 421.7 MB,  8 seconds
+  left`. The peer count can read 0 while data is arriving.
 - Deleting a finished transfer also deletes its folder.
 - A folder link (seen with Mega) creates nothing and answers
   `type: "container"` with the links inside. A container of one link is
@@ -2097,6 +2101,13 @@ All of the following was observed against the live API:
   address, not to the original link.
 
 Choices made because of those:
+
+- `message` is parsed for size, speed, peers and time left
+  (`premiumize/message.go`). Times in hours or days have not been seen.
+- The upload to cloud storage is reported as the `processing` phase, with
+  progress held at 99.9% and the size last seen while downloading. The
+  dashboard shows "Processing", the SABnzbd shim "Verifying", and the
+  qBittorrent shim does not call it stalled.
 
 - `Status` shares one listing for two seconds, as there is no single-transfer
   endpoint.
@@ -2116,12 +2127,13 @@ provider has none.
 qBittorrent shim was fetched to disk with matching checksums, and a one-file
 Mega folder was added through the dashboard API. NZBs from SABnzbd's own test
 posts (100 MB and 1000 MB) reached disk, unpacked, by all four routes: SABnzbd
-`addfile` and `addurl`, and the dashboard's file and link adds.
+`addfile` and `addurl`, and the dashboard's file and link adds. An uncached
+torrent (612 MB) was watched from add to disk: size and time left shown,
+progress never going backwards.
 
 **Not verified:**
 
-- A torrent actually moving, and speed units other than KB. (Non-zero
-  progress has been seen on web downloads and NZBs only.)
+- Speeds in GB/s, and a time left in hours or days.
 - A folder link holding more than one file.
 - The `queued` and `seeding` statuses.
 - A real indexer's NZB, as opposed to SABnzbd's test posts.

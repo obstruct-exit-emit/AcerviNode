@@ -44,6 +44,9 @@ func TestQbtStalled(t *testing.T) {
 		{"queued stays queued", database.StateQueued, old, dead, true, false},
 		{"ready for import is not stalled", database.StateReadyForImport, old, dead, true, false},
 		{"an error stays an error", database.StateError, old, dead, true, false},
+		// Premiumize uploading a finished torrent to cloud storage: no swarm
+		// left to report, but a named stage that is plainly not a stall.
+		{"a provider stage after the transfer is not stalled", database.StateDownloading, old, database.LiveStatus{Phase: "processing"}, true, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +60,7 @@ type cache struct {
 	fetchedAt time.Time
 	sources   map[string]source
 	sizes     map[string]int64 // keyed by folder or file id
+	running   map[string]int64 // size last seen in a message, keyed by transfer id
 }
 
 func (c *client) forgetListing() {
@@ -246,11 +246,15 @@ func (c *client) status(ctx context.Context, t transfer, src source) (debrid.Dow
 			st.Name = st.Name[:len(st.Name)-len(".nzb")]
 		}
 	}
+	msg := ""
 	if t.Message != nil {
-		if t.Status == "error" && strings.TrimSpace(*t.Message) != "" {
-			st.RawState = strings.TrimSpace(*t.Message)
-		}
-		st.DownloadSpeedBytes, st.Seeders = parseMessage(*t.Message)
+		msg = strings.TrimSpace(*t.Message)
+	}
+	if t.Status == "error" && msg != "" {
+		st.RawState = msg
+	}
+	if st.State == debrid.StateDownloading {
+		c.applyProgress(&st, t.ID, parseMessage(msg))
 	}
 	if t.complete() {
 		st.Progress = 1
@@ -282,25 +286,32 @@ func mapStatus(s string) debrid.DownloadState {
 	return debrid.StateUnknown
 }
 
-// Observed: "0.00 KB/s from 36 peers, 0 Bytes of 0 Bytes, unknown left". Units
-// other than KB are assumed, as no transfer was seen moving.
-var progressMessage = regexp.MustCompile(`^\s*([\d.]+)\s*(Bytes|B|KB|MB|GB)/s from (\d+) peers?`)
+// storingProgress is reported while a downloaded transfer is moved into cloud
+// storage. Premiumize restarts its own progress from 0 for that upload. It
+// stays short of 1, which the qBittorrent shim's clients read as finished.
+const storingProgress = 0.999
 
-// parseMessage reads speed and peer count from a running torrent's message,
-// the only place Premiumize reports either. Peers stand in for seeders, which
-// errs towards not calling a torrent stalled.
-func parseMessage(msg string) (speed, peers int64) {
-	m := progressMessage.FindStringSubmatch(msg)
-	if m == nil {
-		return 0, 0
+// applyProgress fills in what a running transfer's message says.
+func (c *client) applyProgress(st *debrid.DownloadStatus, id string, m transferMessage) {
+	// Peers stand in for seeders, which errs towards not calling a torrent
+	// stalled.
+	st.DownloadSpeedBytes, st.Seeders, st.ETASeconds = m.speed, m.peers, m.eta
+
+	// The upload messages give one file's size, not the download's, so the
+	// size last seen while downloading is kept.
+	c.cache.mu.Lock()
+	if m.size > 0 {
+		if c.cache.running == nil {
+			c.cache.running = map[string]int64{}
+		}
+		c.cache.running[id] = m.size
 	}
-	v, err := strconv.ParseFloat(m[1], 64)
-	if err != nil {
-		return 0, 0
+	st.SizeBytes = c.cache.running[id]
+	c.cache.mu.Unlock()
+
+	if m.stored || st.Progress >= 1 {
+		st.Progress, st.Phase = storingProgress, "processing"
 	}
-	unit := map[string]float64{"Bytes": 1, "B": 1, "KB": 1 << 10, "MB": 1 << 20, "GB": 1 << 30}[m[2]]
-	peers, _ = strconv.ParseInt(m[3], 10, 64)
-	return int64(v * unit), peers
 }
 
 type item struct {

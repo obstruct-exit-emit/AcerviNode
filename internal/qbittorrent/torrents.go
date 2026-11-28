@@ -673,6 +673,9 @@ const qbtStallGrace = 5 * time.Minute
 func qbtStalled(d *database.Download, live database.LiveStatus, hasLive bool, now time.Time) bool {
 	return hasLive &&
 		d.State == database.StateDownloading &&
+		// A named stage means the provider is busy with it, not waiting on a
+		// swarm.
+		live.Phase == "" &&
 		live.Seeders == 0 &&
 		live.DownloadSpeedBytes == 0 &&
 		now.Sub(d.AddedAt) >= qbtStallGrace

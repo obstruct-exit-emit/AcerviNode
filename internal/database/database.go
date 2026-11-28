@@ -103,7 +103,7 @@ type LiveStatus struct {
 	Seeders            int64
 	Leechers           int64
 	DownloadSpeedBytes int64
-	// Phase is usenet-only — see debrid.DownloadStatus.Phase.
+	// Phase names a provider stage — see debrid.DownloadStatus.Phase.
 	Phase string
 	// Airlocked is provider-side permanent storage (TorBox AirLock) — see
 	// debrid.DownloadStatus.Airlocked. Cached here rather than persisted

@@ -203,7 +203,7 @@ shim's `Moving` at 100% is what real SABnzbd reports.
 
 **`stalledDL` is a Warning, and must stay one.** The qBittorrent shim reports
 a dead torrent (provider still downloading, no seeders, no speed, past a
-5-minute grace) as `stalledDL`, which Sonarr flags but does not fail. Do not
+5-minute grace, and naming no stage) as `stalledDL`, which Sonarr flags but does not fail. Do not
 map it to `error` — that is also only a Warning in Sonarr, and loses the
 "stalled" wording — and do not route it into failed-download handling: a torrent
 with no seeds can still find one, and blocklisting is the operator's call.

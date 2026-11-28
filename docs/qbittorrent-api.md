@@ -65,6 +65,8 @@ specific vocabulary:
 
 A torrent the provider is still downloading, whose last poll saw **no seeders
 and no download speed**, is reported as `stalledDL` instead of `downloading`.
+Not while the provider names a stage (such as Premiumize's `processing`, its
+upload of a finished torrent into cloud storage, which has no swarm to report).
 Sonarr and Radarr map `stalledDL` to a Warning, "stalled with no connections"
 (confirmed against their source). A Warning is only a flag: it does not trigger
 failed-download handling, so nothing is blocklisted automatically — the

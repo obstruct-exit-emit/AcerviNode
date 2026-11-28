@@ -34,6 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Premiumize named an NZB added by link after the link itself**, indexer API
   key and all, which became the download's and its folder's name. It now uses
   the server's file name or the path.
+- **Premiumize downloads showed no size or time left, and jumped back to 0%
+  near the end** while uploading into cloud storage. Both are now read from the
+  status message, and the upload shows as "Processing". It is also no longer
+  reported to Sonarr/Radarr as a stalled torrent.
 - **Premiumize can refuse an NZB it has had before.** A listed copy is now
   reused; otherwise the error says why.
 - **A provider slot with no key could take over a kind.** When the default
