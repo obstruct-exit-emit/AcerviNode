@@ -30,6 +30,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A restart could take five seconds and report failure.** A connection that
+  had sent no request, which browsers and HTTP clients open as spares, held
+  shutdown for Go's five second grace, the same as the shutdown timeout, so the
+  process logged an error and exited 1. Such connections are now closed as
+  shutdown starts. This was also why one `cmd` test failed about one run in six.
 - **Sonarr and Radarr adds failed with `no provider configured` after a key
   was added to a fresh install.** The default stayed on whichever provider
   registered first, which had no key. The dashboard's add already passed over

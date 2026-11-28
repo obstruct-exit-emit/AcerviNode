@@ -135,6 +135,7 @@ func run(ctx context.Context) error {
 	// already has.
 	errCh := make(chan error, 2)
 	startServer := func(name string, srv *http.Server, listenAndServe func() error) {
+		closeUnusedOnShutdown(srv)
 		go func() {
 			if err := listenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("%s server: %w", name, err)
