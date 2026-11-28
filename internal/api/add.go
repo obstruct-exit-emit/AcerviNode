@@ -665,6 +665,21 @@ func (s *Server) handleReAddDownload(w http.ResponseWriter, r *http.Request) {
 // endpoint below.
 type checkCachedResponse struct {
 	Cached bool `json:"cached"`
+	// Unsupported means the provider has no way to say, so Cached being false
+	// is not an answer -- see debrid.ErrCacheCheckUnsupported.
+	Unsupported bool `json:"unsupported,omitempty"`
+}
+
+// writeCheckCached answers every check-cached endpoint.
+func writeCheckCached(w http.ResponseWriter, kind, hash string, result map[string]bool, err error) {
+	switch {
+	case errors.Is(err, debrid.ErrCacheCheckUnsupported):
+		writeJSON(w, checkCachedResponse{Unsupported: true})
+	case err != nil:
+		writeProviderError(w, kind, err)
+	default:
+		writeJSON(w, checkCachedResponse{Cached: result[hash]})
+	}
 }
 
 // handleCheckCachedTorrent implements
@@ -682,11 +697,7 @@ func (s *Server) handleCheckCachedTorrent(w http.ResponseWriter, r *http.Request
 		return
 	}
 	result, err := s.defaultTorrent().CheckCached(r.Context(), []string{hash})
-	if err != nil {
-		writeProviderError(w, "torrent", err)
-		return
-	}
-	writeJSON(w, checkCachedResponse{Cached: result[hash]})
+	writeCheckCached(w, "torrent", hash, result, err)
 }
 
 // handleCheckCachedUsenet is handleCheckCachedTorrent's usenet counterpart —
@@ -705,11 +716,7 @@ func (s *Server) handleCheckCachedUsenet(w http.ResponseWriter, r *http.Request)
 	}
 	hash := md5Hex(nzbURL)
 	result, err := s.defaultUsenet().CheckCached(r.Context(), []string{hash})
-	if err != nil {
-		writeProviderError(w, "usenet", err)
-		return
-	}
-	writeJSON(w, checkCachedResponse{Cached: result[hash]})
+	writeCheckCached(w, "usenet", hash, result, err)
 }
 
 // handleCheckCachedWebDownload is handleCheckCachedTorrent's Web Downloads
@@ -730,11 +737,7 @@ func (s *Server) handleCheckCachedWebDownload(w http.ResponseWriter, r *http.Req
 	}
 	hash := md5Hex(link)
 	result, err := s.defaultWebDL().CheckCached(r.Context(), []string{hash})
-	if err != nil {
-		writeProviderError(w, "web download", err)
-		return
-	}
-	writeJSON(w, checkCachedResponse{Cached: result[hash]})
+	writeCheckCached(w, "web download", hash, result, err)
 }
 
 // torrentInfoResponse is GET /api/v1/downloads/torrent/info's response —

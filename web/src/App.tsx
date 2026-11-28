@@ -678,7 +678,7 @@ export default function App() {
               onToggleSelectAll={() => toggleSelectAll(manualDownloads.map((d) => d.id))}
               allowRetry={false}
               showCategory={false}
-              emptyMessage="No manual downloads yet. Add one with the button above, or add it directly through TorBox — it'll show up here automatically."
+              emptyMessage="No manual downloads yet. Add one with the button above, or add it directly through your provider — it'll show up here automatically."
             />
           </>
         )}

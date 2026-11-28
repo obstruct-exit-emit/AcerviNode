@@ -76,6 +76,9 @@ API-key-only path, and pasting `api_key` won't get you in. (The API key is for
 Sonarr/Radarr and scripts, which can't do cookie logins; it keeps working
 exactly as before and is unaffected by any of this.)
 
+The wizard then offers to connect one provider: TorBox, Premiumize or
+AllDebrid.
+
 A provider key already in `config.yaml` does **not** skip the wizard — an
 instance with a key but no account is still a fresh install.
 

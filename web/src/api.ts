@@ -239,6 +239,8 @@ export function addWebDownload(apiKey: string, input: { link: string; category?:
 // cached on the provider's side, without adding it.
 export interface CheckCachedResponse {
   cached: boolean
+  // Set when the provider cannot say, so `cached: false` is not an answer.
+  unsupported?: boolean
 }
 
 export function checkCachedTorrent(apiKey: string, magnet: string): Promise<CheckCachedResponse> {

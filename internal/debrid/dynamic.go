@@ -47,6 +47,11 @@ var ErrHostNotSupported = errors.New("debrid: provider does not support this fil
 // torrent.
 var ErrTorrentInfoUnsupported = errors.New("debrid: provider does not support torrent info previews")
 
+// ErrCacheCheckUnsupported is a CheckCached that cannot be answered, as
+// opposed to one answering "not cached". The preview endpoints report it as
+// unsupported, so the add form says nothing rather than "not cached".
+var ErrCacheCheckUnsupported = errors.New("debrid: provider cannot check whether this is cached")
+
 // DynamicTorrentProvider implements TorrentProvider by delegating to
 // whichever provider is currently set, so it can be swapped at runtime (see
 // the settings API in internal/api) without restarting the process or

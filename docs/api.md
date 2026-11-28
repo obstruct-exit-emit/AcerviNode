@@ -550,11 +550,12 @@ not"):
 - `GET /api/v1/downloads/usenet/check-cached?url=...`
 - `GET /api/v1/downloads/webdl/check-cached?link=...`
 
-Premiumize can answer this for torrents only: it checks a link itself, not
-the MD5 sent for usenet and web downloads, so those two always report `false`
-for it.
+Premiumize can answer this for torrents only. For usenet and web downloads it
+answers `unsupported`. It previews cached torrents only.
 
-All three return `{"cached": true|false}` — whether the provider already
+All three return `{"cached": true|false}`, with `"unsupported": true` added
+when the provider has no way to say (`cached` is then `false` and means
+nothing; the add form shows nothing). They report whether the provider already
 has this content cached (instantly available) rather than needing a real
 download. `magnet`/`url`/`link` match the corresponding add endpoint's own
 field name exactly. For torrent, the hash checked is the magnet's own

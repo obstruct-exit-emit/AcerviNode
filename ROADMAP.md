@@ -988,8 +988,7 @@ Still open:
 - 🟡 **Premiumize folder links holding several files** are refused, because an
   add returns one id.
 
-- 💡 The add form says "Not cached" for Premiumize usenet and web links, which
-  it cannot check at all.
+
 - AllDebrid web downloads, if its saved-links model ever justifies the
   invented lifecycle.
 - 💡 Per-provider detail on `GET /api/v1/status`, which still aggregates

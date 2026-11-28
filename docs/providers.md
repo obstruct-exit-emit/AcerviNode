@@ -2129,11 +2129,15 @@ Choices made because of those:
   path's last segment is used.
 - The first poll of a large account costs one `job/src` call per transfer, plus
   folder listings for finished ones.
-- Cache checks work for torrents only; usenet and web download checks are given
-  an MD5 of the link, which Premiumize cannot use, so they answer false.
+- Cache checks work for torrents only. Usenet and web download checks answer
+  `debrid.ErrCacheCheckUnsupported`: they are given an MD5 of the link, and
+  `cache/check`, which takes the link itself, answered false for every one
+  tried, including links this account had already downloaded.
 
-**Not offered:** metadata previews (`torrent-info`), so the add form says the
-provider has none.
+**Metadata previews** work for cached torrents only: `cache/check` gives the
+name and `transfer/directdl` the file list, with no transfer created and no
+change seen in the fair-use allowance. An uncached torrent's `directdl` just
+fails. There are no seeder or peer counts.
 
 **Verified end to end** (2026-11-27, WSL): a cached magnet added through the
 qBittorrent shim was fetched to disk with matching checksums, and a one-file
@@ -2230,7 +2234,9 @@ weigh; an instance with TorBox already configured but no login account yet
 is still treated as needing setup, not as an upgrade case to route around.
 Much shorter than LibriNode's own wizard (Account → Library → Metadata →
 Indexer → Downloads → Done) since AcerviNode's whole setup surface is one
-provider: Account → TorBox key (skippable) → Done.
+provider: Account → Provider and its key (skippable) → HTTPS → Done. The
+provider is picked from a fixed list in `SetupWizard.tsx` (TorBox,
+Premiumize, AllDebrid), so a new one has to be added there too.
 
 **The Default account** is the one account that can't be removed or
 demoted (`config.Config.RemoveUser`/`SetUserRole`) — whichever account the
@@ -2382,7 +2388,7 @@ checks for `INVOCATION_ID` (set by systemd for every unit it runs) so the UI can
 tell the difference — a confident "Restarting…" when something's actually
 watching, an honest "nothing will bring this back" when nothing is.
 
-**The first-run setup wizard** gained an HTTPS step (between TorBox and Done)
+**The first-run setup wizard** gained an HTTPS step (between the provider key and Done)
 offering the same toggle, for the same reason every other wizard step exists:
 so a fresh install doesn't require a trip to Settings for something most
 people will want immediately. Enabling it here calls the general-settings

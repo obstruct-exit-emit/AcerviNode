@@ -58,8 +58,13 @@ func (p common) list(ctx context.Context, kind sourceKind) ([]debrid.DownloadSta
 	return out, nil
 }
 
-// notCached answers every hash false. For usenet and web downloads the hashes
-// are MD5s of a link, and cache/check takes the link itself.
+// errLinkCheck is why usenet and web downloads have no cache check: the caller
+// supplies an MD5 of the link, and cache/check, which takes the link itself,
+// answered false for every one tried, including links this account had already
+// downloaded. Saying "not cached" would be a claim nothing supports.
+var errLinkCheck = fmt.Errorf("premiumize: links cannot be checked: %w", debrid.ErrCacheCheckUnsupported)
+
+// notCached starts every hash at false.
 func notCached(hashes []string) map[string]bool {
 	out := make(map[string]bool, len(hashes))
 	for _, h := range hashes {
@@ -80,6 +85,7 @@ type (
 var (
 	_ debrid.TorrentProvider     = (*Provider)(nil)
 	_ debrid.AccountProvider     = (*Provider)(nil)
+	_ debrid.TorrentInfoProvider = (*Provider)(nil)
 	_ debrid.UsenetProvider      = (*UsenetProvider)(nil)
 	_ debrid.WebDownloadProvider = (*WebDownloadProvider)(nil)
 )
@@ -121,6 +127,42 @@ func (p *Provider) CheckCached(ctx context.Context, hashes []string) (map[string
 		}
 	}
 	return result, nil
+}
+
+// TorrentInfo previews a cached torrent: its name and files, without adding it.
+//
+// Only cached ones. Premiumize has no lookup of the BitTorrent network, and
+// asking directdl about anything else just fails. directdl was not seen to
+// touch the fair-use allowance. Premiumize reports no seeders or peers here.
+func (p *Provider) TorrentInfo(ctx context.Context, hash string) (debrid.TorrentInfo, error) {
+	var check struct {
+		Response []bool    `json:"response"`
+		Filename []*string `json:"filename"`
+	}
+	if err := p.c.post(ctx, "/cache/check", url.Values{"items[]": {hash}}, &check); err != nil {
+		return debrid.TorrentInfo{}, fmt.Errorf("premiumize: preview: %w", err)
+	}
+	if len(check.Response) == 0 || !check.Response[0] {
+		return debrid.TorrentInfo{}, errors.New("premiumize can only preview torrents it already has cached")
+	}
+	var out struct {
+		Content []struct {
+			Path string `json:"path"`
+			Size int64  `json:"size"`
+		} `json:"content"`
+	}
+	if err := p.c.post(ctx, "/transfer/directdl", url.Values{"src": {"magnet:?xt=urn:btih:" + hash}}, &out); err != nil {
+		return debrid.TorrentInfo{}, fmt.Errorf("premiumize: preview: %w", err)
+	}
+	info := debrid.TorrentInfo{Hash: hash}
+	if len(check.Filename) > 0 && check.Filename[0] != nil {
+		info.Name = *check.Filename[0]
+	}
+	for _, f := range out.Content {
+		info.Files = append(info.Files, debrid.TorrentInfoFile{Path: f.Path, SizeBytes: f.Size})
+		info.SizeBytes += f.Size
+	}
+	return info, nil
 }
 
 // Account reports the plan and its expiry.
@@ -243,8 +285,8 @@ func (p *UsenetProvider) List(ctx context.Context) ([]debrid.DownloadStatus, err
 	return p.list(ctx, kindUsenet)
 }
 
-func (p *UsenetProvider) CheckCached(_ context.Context, hashes []string) (map[string]bool, error) {
-	return notCached(hashes), nil
+func (p *UsenetProvider) CheckCached(context.Context, []string) (map[string]bool, error) {
+	return nil, errLinkCheck
 }
 
 // AddLink adds a hoster or direct link. A magnet is refused, as it would turn
@@ -260,6 +302,6 @@ func (p *WebDownloadProvider) List(ctx context.Context) ([]debrid.DownloadStatus
 	return p.list(ctx, kindWeb)
 }
 
-func (p *WebDownloadProvider) CheckCached(_ context.Context, hashes []string) (map[string]bool, error) {
-	return notCached(hashes), nil
+func (p *WebDownloadProvider) CheckCached(context.Context, []string) (map[string]bool, error) {
+	return nil, errLinkCheck
 }

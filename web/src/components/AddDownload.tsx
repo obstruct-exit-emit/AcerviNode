@@ -276,7 +276,7 @@ export function AddDownload({ apiKey, providers, isAdmin, defaultManaged, onClos
         protocol === 'torrent' ? getTorrentInfo(apiKey, value) : Promise.resolve(null),
       ])
       if (cancelled) return
-      setCached(cachedResult.status === 'fulfilled' ? cachedResult.value.cached : null)
+      setCached(cachedResult.status === 'fulfilled' && !cachedResult.value.unsupported ? cachedResult.value.cached : null)
       setTorrentInfo(infoResult.status === 'fulfilled' ? infoResult.value : null)
       setPreviewLoading(false)
     }
@@ -652,7 +652,7 @@ export function AddDownload({ apiKey, providers, isAdmin, defaultManaged, onClos
           <p className="settings-help">
             {managed
               ? 'Fetched to disk automatically, same as an *arr-added download — shows up in the Managed tab.'
-              : "Grabbed on demand, mirroring TorBox's own web UI — shows up in the Manual tab, never auto-fetched."}
+              : "Grabbed on demand, like adding it on your provider's website — shows up in the Manual tab, never auto-fetched."}
           </p>
         )}
 

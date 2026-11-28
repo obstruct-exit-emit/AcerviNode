@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Premiumize previews cached torrents** on the add form: name, size and
+  files.
+- **The setup wizard offers TorBox, Premiumize or AllDebrid**, not only
+  TorBox, and the add form no longer names TorBox.
 - **Premiumize** as a third provider: torrents, usenet and web downloads. Its
   response shapes were checked against the live API, which differs from the
   documentation in several places. A folder link holding one file is followed
@@ -43,6 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   99.9%; neither changed anything the watchdog looks at. A falling time left
   and a moving upload now count as activity. Only matters with
   `stuck_download_timeout_minutes` set.
+- **The add form said "Not cached" for Premiumize NZB and web links**, which
+  it cannot check. It now says nothing.
 - **Premiumize can refuse an NZB it has had before.** A listed copy is now
   reused; otherwise the error says why.
 - **A provider slot with no key could take over a kind.** When the default

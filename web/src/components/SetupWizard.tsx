@@ -1,19 +1,23 @@
 import { useState } from 'react'
 import { ApiError, getGeneralSettings, restartServer, setProviderApiKey, setupInstance, testProviderConnection, updateGeneralSettings } from '../api'
 
-// The wizard configures TorBox specifically: it's the provider type this
-// build knows how to construct, and first-run is not the moment to make
-// someone choose. Everything else is managed from Settings → Providers.
-const wizardProvider = 'torbox'
+// The services the wizard can connect, one of them at first run. Further
+// accounts are added from Settings → Providers. `page` is where each one shows
+// its API key.
+const wizardProviders = [
+  { name: 'torbox', label: 'TorBox', page: 'https://torbox.app/settings' },
+  { name: 'premiumize', label: 'Premiumize', page: 'https://www.premiumize.me/account' },
+  { name: 'alldebrid', label: 'AllDebrid', page: 'https://alldebrid.com/apikeys' },
+]
 
 // SetupWizard is the first-run experience: a fresh instance is claimed by
 // creating a login account (no API key involved — see api.setupInstance),
-// then optionally connecting TorBox right away. Much shorter than
+// then optionally connecting a debrid provider right away. Much shorter than
 // LibriNode's own wizard (which walks through library folders, metadata,
 // indexers, and download clients) since AcerviNode's whole setup surface is
 // just "one provider" — everything else already has a sensible default and
 // lives in Settings afterwards.
-const steps = ['Account', 'TorBox', 'HTTPS', 'Done'] as const
+const steps = ['Account', 'Provider', 'HTTPS', 'Done'] as const
 
 export default function SetupWizard({ onDone, onAlreadySetUp }: { onDone: () => void; onAlreadySetUp: () => void }) {
   const [step, setStep] = useState(0)
@@ -25,8 +29,9 @@ export default function SetupWizard({ onDone, onAlreadySetUp }: { onDone: () => 
   const [password, setPassword] = useState('')
   const [confirmPw, setConfirmPw] = useState('')
 
-  // Step 1 — TorBox key.
-  const [torboxKey, setTorboxKey] = useState('')
+  // Step 1 — which provider, and its key.
+  const [provider, setProvider] = useState(wizardProviders[0])
+  const [providerKey, setProviderKey] = useState('')
   const [keySaved, setKeySaved] = useState(false)
 
   // Step 2 — HTTPS.
@@ -71,8 +76,8 @@ export default function SetupWizard({ onDone, onAlreadySetUp }: { onDone: () => 
     setNotice('')
     // '' — the wizard just created a session via setupInstance, which is
     // always admin; no separate API key is needed or known yet.
-    setProviderApiKey('', wizardProvider, torboxKey.trim())
-      .then(() => testProviderConnection('', wizardProvider))
+    setProviderApiKey('', provider.name, providerKey.trim())
+      .then(() => testProviderConnection('', provider.name))
       .then((r: { ok: boolean; latency_ms?: number; error?: string }) => setNotice(r.ok ? `✓ Connected (${r.latency_ms}ms)` : `✗ ${r.error ?? 'connection failed'}`))
       .catch((err: unknown) => setNotice(`✗ ${err instanceof Error ? err.message : String(err)}`))
       .finally(() => setBusy(false))
@@ -81,7 +86,7 @@ export default function SetupWizard({ onDone, onAlreadySetUp }: { onDone: () => 
   function saveKey() {
     setBusy(true)
     setNotice('')
-    setProviderApiKey('', wizardProvider, torboxKey.trim())
+    setProviderApiKey('', provider.name, providerKey.trim())
       .then(() => {
         setKeySaved(true)
         next()
@@ -192,30 +197,50 @@ export default function SetupWizard({ onDone, onAlreadySetUp }: { onDone: () => 
 
         {step === 1 && (
           <>
-            <h2>Connect TorBox</h2>
+            <h2>Connect a provider</h2>
             <p className="muted">
-              AcerviNode resolves everything through TorBox — paste your API key from{' '}
-              <a href="https://torbox.app/settings" target="_blank" rel="noreferrer">
-                torbox.app/settings
+              AcerviNode resolves everything through a debrid service — pick yours and paste its API key from{' '}
+              <a href={provider.page} target="_blank" rel="noreferrer">
+                {provider.page.replace(/^https:\/\/(www\.)?/, '')}
               </a>
               . You can skip this and add it later in Settings.
             </p>
             <div className="general-form">
               <label>
-                TorBox API key
+                Provider
+                <select
+                  value={provider.name}
+                  disabled={busy}
+                  onChange={(e) => {
+                    // A key and its test result belong to the provider they
+                    // were typed for.
+                    setProvider(wizardProviders.find((p) => p.name === e.target.value) ?? wizardProviders[0])
+                    setProviderKey('')
+                    setNotice('')
+                  }}
+                >
+                  {wizardProviders.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {provider.label} API key
                 <input
                   type="password"
                   placeholder="Paste your key"
-                  value={torboxKey}
-                  onChange={(e) => setTorboxKey(e.target.value)}
+                  value={providerKey}
+                  onChange={(e) => setProviderKey(e.target.value)}
                   autoComplete="off"
                 />
               </label>
               <div className="settings-actions">
-                <button className="toggle" disabled={busy || !torboxKey.trim()} onClick={testKey}>
+                <button className="toggle" disabled={busy || !providerKey.trim()} onClick={testKey}>
                   Test
                 </button>
-                <button disabled={busy || !torboxKey.trim()} onClick={saveKey}>
+                <button disabled={busy || !providerKey.trim()} onClick={saveKey}>
                   Save &amp; continue
                 </button>
                 {notice && <span className={notice.startsWith('✗') ? 'notice bad' : 'notice ok'}>{notice}</span>}
@@ -275,7 +300,7 @@ export default function SetupWizard({ onDone, onAlreadySetUp }: { onDone: () => 
           <>
             <h2>You're all set 🎉</h2>
             <p className="muted">
-              {keySaved ? 'TorBox connected.' : 'No TorBox key yet — add one anytime in Settings.'}
+              {keySaved ? `${provider.label} connected.` : 'No provider key yet — add one anytime in Settings.'}
             </p>
             <p className="muted">
               Add a magnet, NZB, or hoster link from the Manual tab's "+ Add" button, or point
