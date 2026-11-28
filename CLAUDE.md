@@ -121,6 +121,13 @@ Nothing waits on a Manual download — that is what Manual means — so erroring
 destroys what the operator meant to fetch later. This reverses an earlier
 decision that covered both; do not "restore" it.
 
+**`updated_at` means "something moved", and a provider may have to say so.**
+Premiumize can hold an NZB at 0%, and any transfer at 99.9% during its cloud
+upload, for longer than the stuck timeout. `DownloadStatus.Activity` exists
+for that: only a *change* counts, and Premiumize counts only a *falling* time
+left. Do not bump `updated_at` on every poll, or on any change of estimate —
+either blinds the watchdog.
+
 **A pending \*arr add is claimed exactly once.** `pending_arr_adds` rows are
 deleted on match, so a second untracked item cannot inherit an identity already
 spent. The guards are provider, kind, expiry and single-use, and each fails the

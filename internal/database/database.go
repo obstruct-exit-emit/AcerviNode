@@ -62,6 +62,9 @@ type DB struct {
 	// Keyed by database.Download.ID.
 	refreshMu    sync.Mutex
 	refreshState map[string]refreshCacheEntry
+	// activity is the last debrid.DownloadStatus.Activity seen per download,
+	// also under refreshMu -- see activityMoved.
+	activity map[string]string
 
 	// massVanishMu/massVanish track how long each (provider, kind) scope has
 	// been failing the mass-vanish guard — see massVanishDecision, which is

@@ -77,6 +77,12 @@ type DownloadStatus struct {
 	// "Downloading" for a usenet download going through TorBox's own
 	// SABnzbd-style post-processing (see torbox.usenetPhase).
 	Phase string
+	// Activity is for a provider whose state, progress and size can all sit
+	// still while it is plainly working. Its value means nothing; a *change*
+	// in it counts as the download having moved, which is what the
+	// stuck-download watchdog goes by. Empty for a provider that needs no such
+	// thing. Never persisted — see database.RefreshFromProvider.
+	Activity string
 	// Seeders/Leechers/DownloadSpeedBytes are swarm visibility for a
 	// torrent — 0 for usenet/webdl, which have no such concept. Never
 	// persisted, same treatment as ETASeconds/Phase: fast-moving,

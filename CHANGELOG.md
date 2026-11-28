@@ -38,6 +38,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   near the end** while uploading into cloud storage. Both are now read from the
   status message, and the upload shows as "Processing". It is also no longer
   reported to Sonarr/Radarr as a stalled torrent.
+- **The stuck-download watchdog could fail a working Premiumize download.**
+  An NZB can sit at 0% for most of its download, and the upload step holds at
+  99.9%; neither changed anything the watchdog looks at. A falling time left
+  and a moving upload now count as activity. Only matters with
+  `stuck_download_timeout_minutes` set.
 - **Premiumize can refuse an NZB it has had before.** A listed copy is now
   reused; otherwise the error says why.
 - **A provider slot with no key could take over a kind.** When the default

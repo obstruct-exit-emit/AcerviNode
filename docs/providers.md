@@ -1040,7 +1040,14 @@ download still steadily, actively transferring on a slow connection is
 never affected by this however long the whole thing takes — only a
 download that's actually gone quiet trips it, the same "idle, not total"
 philosophy `ImportFetchTimeoutSeconds` already applies to a single file's
-own fetch. **Managed downloads only**, which reverses the original scope. That scope
+own fetch.
+
+**A provider can show it is working when none of those move**, through
+`debrid.DownloadStatus.Activity`: a change in it writes the row, so
+`updated_at` advances. Only Premiumize sets it. A first sighting is just a
+baseline, and it counts only while the download is queued or downloading.
+
+**Managed downloads only**, which reverses the original scope. That scope
 covered both, reasoning that being stuck queued/downloading isn't a state that
 means anything different depending on how a download was added. It is. A
 Managed download has the \*arr import pipeline waiting on it, and a row stuck
@@ -2108,6 +2115,11 @@ Choices made because of those:
   progress held at 99.9% and the size last seen while downloading. The
   dashboard shows "Processing", the SABnzbd shim "Verifying", and the
   qBittorrent shim does not call it stalled.
+- So that holding progress still, and Premiumize's own long spells at 0%, do
+  not read as stuck to the watchdog, `Activity` changes when the time left
+  falls, and during the upload whenever its byte count does. A time left that
+  only grows does not count. Not verified: what the time left does on an NZB
+  that really is stuck.
 
 - `Status` shares one listing for two seconds, as there is no single-transfer
   endpoint.

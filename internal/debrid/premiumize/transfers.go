@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +62,7 @@ type cache struct {
 	sources   map[string]source
 	sizes     map[string]int64 // keyed by folder or file id
 	running   map[string]int64 // size last seen in a message, keyed by transfer id
+	eta       map[string]etaSeen
 }
 
 func (c *client) forgetListing() {
@@ -254,7 +256,7 @@ func (c *client) status(ctx context.Context, t transfer, src source) (debrid.Dow
 		st.RawState = msg
 	}
 	if st.State == debrid.StateDownloading {
-		c.applyProgress(&st, t.ID, parseMessage(msg))
+		c.applyProgress(&st, t.ID, msg)
 	}
 	if t.complete() {
 		st.Progress = 1
@@ -292,7 +294,8 @@ func mapStatus(s string) debrid.DownloadState {
 const storingProgress = 0.999
 
 // applyProgress fills in what a running transfer's message says.
-func (c *client) applyProgress(st *debrid.DownloadStatus, id string, m transferMessage) {
+func (c *client) applyProgress(st *debrid.DownloadStatus, id, msg string) {
+	m := parseMessage(msg)
 	// Peers stand in for seeders, which errs towards not calling a torrent
 	// stalled.
 	st.DownloadSpeedBytes, st.Seeders, st.ETASeconds = m.speed, m.peers, m.eta
@@ -307,11 +310,37 @@ func (c *client) applyProgress(st *debrid.DownloadStatus, id string, m transferM
 		c.cache.running[id] = m.size
 	}
 	st.SizeBytes = c.cache.running[id]
+
+	// What shows Premiumize is working while progress sits still. An NZB can
+	// stay at 0% for most of its download with only the time left changing. It
+	// counts when it falls: estimates wobble upwards as well, and one that
+	// only grows is not progress.
+	seen := c.cache.eta[id]
+	if m.eta > 0 {
+		if seen.last > 0 && m.eta < seen.last {
+			seen.falls++
+		}
+		seen.last = m.eta
+		if c.cache.eta == nil {
+			c.cache.eta = map[string]etaSeen{}
+		}
+		c.cache.eta[id] = seen
+	}
 	c.cache.mu.Unlock()
+	st.Activity = "eta fell " + strconv.Itoa(seen.falls)
 
 	if m.stored || st.Progress >= 1 {
 		st.Progress, st.Phase = storingProgress, "processing"
+		// The upload's own byte count is the only thing left that changes.
+		st.Activity = msg
 	}
+}
+
+// etaSeen is the last time left a transfer reported, and how often it has
+// fallen.
+type etaSeen struct {
+	last  int64
+	falls int
 }
 
 type item struct {

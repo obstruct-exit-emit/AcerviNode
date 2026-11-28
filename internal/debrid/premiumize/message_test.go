@@ -47,6 +47,38 @@ func TestParseMessage(t *testing.T) {
 	}
 }
 
+// Activity must change while Premiumize is working though progress is not
+// moving, and only then, or the stuck-download watchdog is blinded.
+func TestActivity_ChangesOnlyWhenSomethingMoved(t *testing.T) {
+	c := newClient("key")
+	activity := func(msg string) string {
+		st := debrid.DownloadStatus{State: debrid.StateDownloading}
+		c.applyProgress(&st, "t", msg)
+		return st.Activity
+	}
+	steps := []struct {
+		msg   string
+		moved bool
+	}{
+		{"0% of 1086.06 MB. ETA is 0:06:57", false}, // first sighting
+		{"0% of 1086.06 MB. ETA is 0:06:57", false},
+		{"0% of 1086.06 MB. ETA is 0:06:53", true},  // counting down
+		{"0% of 1086.06 MB. ETA is 0:07:14", false}, // estimate got worse
+		{"0% of 1086.06 MB. ETA is 0:07:08", true},
+		{"File 1 of  2: 0 B of 953.67 MB uploaded ", true},
+		{"File 1 of  2: 0 B of 953.67 MB uploaded ", false},
+		{"File 1 of  2: 174.75 MB of 953.67 MB uploaded ", true},
+	}
+	last := ""
+	for i, s := range steps {
+		got := activity(s.msg)
+		if i > 0 && (got != last) != s.moved {
+			t.Errorf("step %d %q: activity changed = %v, want %v", i, s.msg, got != last, s.moved)
+		}
+		last = got
+	}
+}
+
 // A running transfer's whole life: the size and time left are shown while
 // downloading, and the upload to cloud storage that follows, which restarts
 // Premiumize's own progress from 0, does not send ours backwards.

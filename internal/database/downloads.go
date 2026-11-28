@@ -1387,7 +1387,11 @@ func (db *DB) RefreshFromProvider(ctx context.Context, rows []*Download, statuse
 		if newState == StateProviderCompleted && d.State == StateProviderCompleted && d.RetryCount > 0 {
 			errorMessage = d.ErrorMessage
 		}
-		if newState == d.State && st.Progress == d.Progress && st.SizeBytes == d.SizeBytes && errorMessage == d.ErrorMessage {
+		// Noted on every refresh, so the baseline is current; it only matters
+		// while the provider is still working on the download. Writing the row
+		// is what moves updated_at, which the stuck-download watchdog reads.
+		working := db.activityMoved(d.ID, st.Activity) && (newState == StateDownloading || newState == StateQueued)
+		if !working && newState == d.State && st.Progress == d.Progress && st.SizeBytes == d.SizeBytes && errorMessage == d.ErrorMessage {
 			continue
 		}
 		// completed_at is set once files are actually on disk
@@ -1488,6 +1492,24 @@ func (db *DB) forgetRefreshState(id string) {
 	db.refreshMu.Lock()
 	defer db.refreshMu.Unlock()
 	delete(db.refreshState, id)
+	delete(db.activity, id)
+}
+
+// activityMoved records id's activity marker and reports whether it differs
+// from the one before. A first sighting is only a baseline, so a restart does
+// not by itself make anything look alive.
+func (db *DB) activityMoved(id, activity string) bool {
+	if activity == "" {
+		return false
+	}
+	db.refreshMu.Lock()
+	defer db.refreshMu.Unlock()
+	if db.activity == nil {
+		db.activity = map[string]string{}
+	}
+	before, seen := db.activity[id]
+	db.activity[id] = activity
+	return seen && before != activity
 }
 
 // ReplaceDownloadFiles overwrites the file list for a download — the simplest
