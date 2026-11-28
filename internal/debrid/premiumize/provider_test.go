@@ -62,6 +62,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Disposition", `attachment; filename="`+hashB+`.torrent?X-Amz-Expires=1&X-Amz-Signature=ab"`)
 		case "nzb":
 			w.Header().Set("Content-Disposition", `attachment; filename="82e8.nzb?X-Amz-Expires=1"`)
+			io.WriteString(w, "<nzb>seen and listed</nzb>")
 		case "web":
 			w.Header().Set("Content-Disposition", `attachment; filename="1Mb.dat"`)
 			w.Header().Set("Location", "https://example.invalid/1Mb.dat")
@@ -82,8 +83,13 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/transfer/create":
 		file, header, err := r.FormFile("src")
 		if err == nil {
+			data, _ := io.ReadAll(file)
 			file.Close()
 			f.uploaded.Store(header.Filename)
+			if strings.Contains(string(data), "seen") {
+				io.WriteString(w, `{"status":"error","message":"You have already added this nzb file.","code":"transient_error"}`)
+				return
+			}
 		}
 		// A folder link answers with the links inside it and creates nothing.
 		switch r.FormValue("src") {
@@ -241,6 +247,24 @@ func TestAddLink_Folder(t *testing.T) {
 	}
 }
 
+// Premiumize can refuse an NZB whose exact contents it has had before, even
+// under another name and even after the transfer is deleted. A listed copy is
+// handed back, as a repeated torrent add is; otherwise the refusal says why.
+func TestAddNZBFile_AlreadyAdded(t *testing.T) {
+	_, _, up, _ := setup(t)
+	ctx := context.Background()
+
+	id, err := up.AddNZBFile(ctx, "again.nzb", []byte("<nzb>seen and listed</nzb>"), debrid.AddOptions{})
+	if err != nil || id != "nzb" {
+		t.Errorf("listed copy: id = %q, err = %v, want the existing transfer", id, err)
+	}
+
+	_, err = up.AddNZBFile(ctx, "gone.nzb", []byte("<nzb>seen then deleted</nzb>"), debrid.AddOptions{})
+	if err == nil || !strings.Contains(err.Error(), "refuses to add it again") {
+		t.Errorf("deleted copy: err = %v, want an explanation", err)
+	}
+}
+
 func TestCheckCached(t *testing.T) {
 	_, tp, _, _ := setup(t)
 	got, err := tp.CheckCached(context.Background(), []string{hashA, hashB})
@@ -257,6 +281,41 @@ func TestErrorEnvelopeOn200(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != "authentication_failed" {
 		t.Fatalf("error = %v, want the authentication_failed APIError", err)
+	}
+}
+
+// The native add passes the link itself as the job name. Used as is, the
+// upload, the download and its folder were all named after the link, with an
+// indexer's API key in it.
+func TestAddNZBURL_NeverNamesTheJobAfterTheLink(t *testing.T) {
+	nzbs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api" {
+			w.Header().Set("Content-Disposition", `attachment; filename="Some.Release.S01E01.nzb"`)
+		}
+		io.WriteString(w, `<?xml version="1.0"?><nzb></nzb>`)
+	}))
+	t.Cleanup(nzbs.Close)
+
+	for _, tc := range []struct{ link, name, want string }{
+		// Named by the server, as indexers and Prowlarr do.
+		{nzbs.URL + "/api?t=get&apikey=SECRET", "link", "Some.Release.S01E01.nzb"},
+		// Otherwise by the path, without the query.
+		{nzbs.URL + "/files/Other.Release.nzb?apikey=SECRET", "link", "Other.Release.nzb"},
+		{nzbs.URL + "/files/Other.Release.nzb?apikey=SECRET", "", "Other.Release.nzb"},
+		// A real name is still honoured.
+		{nzbs.URL + "/api?apikey=SECRET", "Chosen.Name", "Chosen.Name.nzb"},
+	} {
+		f, _, up, _ := setup(t)
+		opts := debrid.AddOptions{Name: tc.name}
+		if tc.name == "link" {
+			opts.Name = tc.link
+		}
+		if _, err := up.AddNZBURL(context.Background(), tc.link, opts); err != nil {
+			t.Fatalf("AddNZBURL(%s) error = %v", tc.link, err)
+		}
+		if got := f.uploaded.Load(); got != tc.want {
+			t.Errorf("link %s, name %q: uploaded as %v, want %s", tc.link, opts.Name, got, tc.want)
+		}
 	}
 }
 

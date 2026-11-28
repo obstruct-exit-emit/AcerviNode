@@ -987,6 +987,9 @@ Still open:
 
 - 🟡 **Premiumize folder links holding several files** are refused, because an
   add returns one id.
+- 🟡 **Premiumize NZB progress goes backwards** near the end, as it starts
+  again from 0 while moving files to cloud storage; the size also reads 0 until
+  finished, though the message states it.
 - 💡 The add form says "Not cached" for Premiumize usenet and web links, which
   it cannot check at all.
 - AllDebrid web downloads, if its saved-links model ever justifies the

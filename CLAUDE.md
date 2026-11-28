@@ -178,6 +178,12 @@ the link stays: it keeps working whatever worked before. The link carries the
 indexer's API key — `fetchNZB` strips `*url.Error` and reports the host only.
 Its tests are offline by construction: `TestMain` allows loopback only.
 
+**A Premiumize NZB is never named after its link.** The native add passes the
+link as the name, and Premiumize names the transfer — so the download and its
+folder — after the uploaded file. An indexer link carries its API key.
+`AddNZBURL` therefore drops a name containing `://` and uses the server's file
+name or the path, never the query.
+
 **A refresh is ordered by the provider's record time, not ours, and never
 moves `provider_completed` backwards.** TorBox's bulk listing can answer a
 later request with an older record, so `fetchedAt` alone let stale answers win

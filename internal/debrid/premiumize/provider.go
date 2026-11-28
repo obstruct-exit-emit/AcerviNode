@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -153,8 +155,33 @@ func nzbFileName(filename, wanted string) string {
 	return name
 }
 
+// AddNZBFile uploads an NZB.
+//
+// Premiumize sometimes refuses one whose exact contents it has had before,
+// whatever the file is called, including after that transfer is deleted. Other
+// times it accepts a repeat as a second transfer; the rule was not worked out.
+// On a refusal, a copy that is still listed is handed back by its id, which is
+// how a repeated torrent add behaves.
 func (p *UsenetProvider) AddNZBFile(ctx context.Context, filename string, data []byte, opts debrid.AddOptions) (debrid.ProviderDownloadID, error) {
-	return p.c.createFromFile(ctx, nzbFileName(filename, opts.Name), data)
+	id, err := p.c.createFromFile(ctx, nzbFileName(filename, opts.Name), data)
+	if !alreadyAdded(err) {
+		return id, err
+	}
+	existing, findErr := p.c.findNZB(ctx, data)
+	if findErr != nil {
+		return "", fmt.Errorf("premiumize: add: looking for the copy already added: %w", findErr)
+	}
+	if existing != "" {
+		return existing, nil
+	}
+	return "", fmt.Errorf("premiumize: add: this NZB was downloaded on this account before, no copy is still listed, and Premiumize refuses to add it again: %w", err)
+}
+
+// alreadyAdded matches on the message: the code is the same "transient_error"
+// that unrelated failures use.
+func alreadyAdded(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.Message), "already added this nzb")
 }
 
 // maxNZBBytes bounds an NZB fetched by AddNZBURL.
@@ -186,7 +213,30 @@ func (p *UsenetProvider) AddNZBURL(ctx context.Context, link string, opts debrid
 	if len(data) > maxNZBBytes || !bytes.Contains(bytes.ToLower(data[:min(len(data), 4096)]), []byte("<nzb")) {
 		return "", errors.New("premiumize: fetch nzb: the response is not an NZB")
 	}
-	return p.AddNZBFile(ctx, "download.nzb", data, opts)
+	// The native API passes the link itself as the name. The name becomes the
+	// download's and its folder's, so a link, API key and all, must not be it.
+	if strings.Contains(opts.Name, "://") {
+		opts.Name = ""
+	}
+	return p.AddNZBFile(ctx, linkedFileName(resp), data, opts)
+}
+
+// linkedFileName names a fetched NZB: the Content-Disposition file name, as
+// indexers and Prowlarr send, or else the last segment of the path. Never the
+// query, which is where the API key is.
+func linkedFileName(resp *http.Response) string {
+	name := ""
+	if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil {
+		name = params["filename"]
+	}
+	if name == "" {
+		name = resp.Request.URL.Path
+	}
+	name = strings.TrimSpace(path.Base(strings.ReplaceAll(name, `\`, "/")))
+	if name == "." || name == "/" {
+		return "download"
+	}
+	return name
 }
 
 func (p *UsenetProvider) List(ctx context.Context) ([]debrid.DownloadStatus, error) {

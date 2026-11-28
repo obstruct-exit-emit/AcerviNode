@@ -498,6 +498,31 @@ func (c *client) createFromLink(ctx context.Context, src string) (debrid.Provide
 	return c.accepted(out, err)
 }
 
+// findNZB returns the listed usenet transfer made from exactly data, or "".
+func (c *client) findNZB(ctx context.Context, data []byte) (debrid.ProviderDownloadID, error) {
+	transfers, err := c.fetchTransfers(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range transfers {
+		src, err := c.sourceOf(ctx, t.ID)
+		if err != nil {
+			return "", err
+		}
+		if src.kind != kindUsenet {
+			continue
+		}
+		same, err := c.sourceIs(ctx, t.ID, data)
+		if err != nil {
+			return "", err
+		}
+		if same {
+			return debrid.ProviderDownloadID(t.ID), nil
+		}
+	}
+	return "", nil
+}
+
 func (c *client) createFromFile(ctx context.Context, filename string, data []byte) (debrid.ProviderDownloadID, error) {
 	var out created
 	err := c.upload(ctx, filename, data, &out)

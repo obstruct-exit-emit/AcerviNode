@@ -207,3 +207,29 @@ func (c *client) jobSource(ctx context.Context, id string) (location, filename s
 	}
 	return location, filename, nil
 }
+
+// sourceIs reports whether an uploaded transfer was made from exactly data.
+// /job/src returns an uploaded file byte for byte (observed with NZBs).
+func (c *client) sourceIs(ctx context.Context, id string, data []byte) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/job/src?"+url.Values{"id": {id}}.Encode(), nil)
+	if err != nil {
+		return false, transportError("job source", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return false, transportError("job source", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, nil
+	}
+	// One byte past the expected length is enough to tell a longer file apart.
+	got, err := io.ReadAll(io.LimitReader(resp.Body, int64(len(data))+1))
+	if err != nil {
+		return false, transportError("job source", err)
+	}
+	return bytes.Equal(got, data), nil
+}

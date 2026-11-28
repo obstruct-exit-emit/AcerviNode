@@ -65,8 +65,9 @@ hoster debriding *is* supported: unlocking is synchronous with nothing to poll,
 so AcerviNode saves the link to the account, which gives it something durable to
 list, track and delete like any other download.
 
-Premiumize does all three kinds but is new: cached torrents and a one-file Mega
-folder have been tried live, a working NZB download has not. See
+Premiumize does all three kinds but is new: cached torrents, NZB files and
+links, and a one-file Mega folder have been tried live; a real \*arr app has
+not. See
 [Providers](docs/providers.md#premiumize-internaldebridpremiumize).
 
 **More than one account** is supported, on the same service or different ones —

@@ -12,8 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   response shapes were checked against the live API, which differs from the
   documentation in several places. A folder link holding one file is followed
   to that file. A cached torrent has been fetched to disk through the
-  qBittorrent shim; no real *arr app or working NZB has been tried. See
-  docs/providers.md for what is unverified.
+  qBittorrent shim, and NZBs by file and by link through both the SABnzbd shim
+  and the dashboard; no real *arr app has been tried. See docs/providers.md
+  for what is unverified.
 
 - **Sample files are skipped by default** (`skip_sample_files`). A release's
   sample clip — a video named "sample" as a whole word, or in a `Sample`
@@ -30,6 +31,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   such a default; the compat shims did not. The registry now does it for all of
   them. Clearing the default's key therefore sends new grabs to another
   configured account.
+- **Premiumize named an NZB added by link after the link itself**, indexer API
+  key and all, which became the download's and its folder's name. It now uses
+  the server's file name or the path.
+- **Premiumize can refuse an NZB it has had before.** A listed copy is now
+  reused; otherwise the error says why.
 - **A provider slot with no key could take over a kind.** When the default
   provider did not do a kind, the next one registered got it, configured or
   not. A configured provider is now preferred.

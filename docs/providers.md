@@ -2068,7 +2068,21 @@ All of the following was observed against the live API:
 - An upload to `transfer/create` uses the multipart field `src`. NZB files are
   accepted, although the documentation never mentions usenet. An NZB transfer
   is named after the file, extension included.
-- Adding something already held returns the existing transfer id.
+- Adding a torrent or link already held returns the existing transfer id.
+- NZBs do not work that way. A repeat of the **exact same file** is sometimes
+  accepted as a second transfer and sometimes refused with
+  `You have already added this nzb file.`, whatever it is named, including
+  after the transfer has been deleted. The rule was not worked out. Changing
+  the file's contents at all gets it accepted; AcerviNode does not do that. On
+  a refusal it returns a listed transfer whose `job/src` bytes match, and
+  otherwise reports why. [rdt-client](https://github.com/rogerfar/rdt-client)
+  does not handle the message either.
+- Premiumize repairs and unpacks a RAR post: the finished folder held the
+  extracted file, not the archives.
+- A running NZB reports `Loading...`, `Grabbing...`,
+  `80% of 109.64 MB. ETA is 0:00:01`, `Moving to cloud`, then
+  `File 1 of  2: 0 B of 95.37 MB uploaded`, during which `progress` starts
+  again from 0.
 - A new torrent can be named `Foo` until its metadata resolves; the magnet's
   `dn` is used instead.
 - Speed and peers exist only inside `message`, for example
@@ -2087,7 +2101,9 @@ Choices made because of those:
 - `Status` shares one listing for two seconds, as there is no single-transfer
   endpoint.
 - `AddNZBURL` fetches the NZB itself and uploads it. A link handed over as is
-  would be classified as a web download.
+  would be classified as a web download. The upload is never named after the
+  link, which can carry an indexer's API key; the server's file name or the
+  path's last segment is used.
 - The first poll of a large account costs one `job/src` call per transfer, plus
   folder listings for finished ones.
 - Cache checks work for torrents only; usenet and web download checks are given
@@ -2098,19 +2114,22 @@ provider has none.
 
 **Verified end to end** (2026-11-27, WSL): a cached magnet added through the
 qBittorrent shim was fetched to disk with matching checksums, and a one-file
-Mega folder was added through the dashboard API.
+Mega folder was added through the dashboard API. NZBs from SABnzbd's own test
+posts (100 MB and 1000 MB) reached disk, unpacked, by all four routes: SABnzbd
+`addfile` and `addurl`, and the dashboard's file and link adds.
 
 **Not verified:**
 
 - A torrent actually moving, and speed units other than KB. (Non-zero
-  progress has been seen on a web download only.)
+  progress has been seen on web downloads and NZBs only.)
 - A folder link holding more than one file.
 - The `queued` and `seeding` statuses.
-- A successful NZB download (the test NZB pointed at nothing).
+- A real indexer's NZB, as opposed to SABnzbd's test posts.
+- When a repeated NZB is accepted and when it is refused.
 - Whether deleting a single-file transfer also removes the file.
 - Nested folders on a real release.
 - Rate limiting: no limits are documented and none was provoked.
-- A real \*arr application, and the SABnzbd shim.
+- A real \*arr application.
 
 ## Auth: login accounts and roles
 
