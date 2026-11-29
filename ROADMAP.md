@@ -988,10 +988,12 @@ Still open:
 - 🟡 **Folder links other than a Mega folder on Premiumize** still add one
   download per file. A Mega folder on Premiumize is imported whole and laid out
   exactly as on Mega (done 2026-11-28; see
-  [Providers](docs/providers.md#mega-folder-imports)). Still open: the same for
-  TorBox and AllDebrid, whose answer to a Mega folder has not been checked;
-  folder links from other hosts; folders of more than 100 files; two files of
-  one name in one folder.
+  [Providers](docs/providers.md#mega-folder-imports)). AcerviNode rebuilds that
+  tree itself, because Premiumize's API cannot; once it can, the import moves
+  onto Premiumize's own API, and its docs are checked for that daily. Still
+  open: the same for TorBox and AllDebrid, whose answer to a Mega folder has
+  not been checked; folder links from other hosts; folders of more than 100
+  files; two files of one name in one folder.
 - AllDebrid web downloads, if its saved-links model ever justifies the
   invented lifecycle.
 - 💡 Per-provider detail on `GET /api/v1/status`, which still aggregates

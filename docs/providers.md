@@ -2126,10 +2126,15 @@ All of the following was observed against the live API:
   was `finished` at once and the file in the folder both with and without it.
   That speed is Premiumize already holding the file, not the parameter.
   AcerviNode does not send it.
-- The published API spec (SwaggerHub `premiumize.me/api` 1.7.2) has no bulk
-  or folder import either. Only the modern
-  `mega.nz/folder/ID#KEY` form is accepted; the legacy `#F!` form is
-  refused, though AcerviNode already converts it.
+- Premiumize's API docs (`www.premiumize.me/api`) have no bulk or folder
+  import either: they say to submit a container's links "one by one", and
+  their Folders section only lists, searches, creates, renames, moves and
+  deletes folders, and uploads a file from disk. They are newer than the
+  SwaggerHub spec (`premiumize.me/api`, newest 1.7.2, from 2023), which they
+  call the old one, and list three things it lacks, none tried here:
+  `transfer/retry`, a `password` for `transfer/create`, and a `path` for
+  `folder/list`. Only the modern `mega.nz/folder/ID#KEY` form is accepted;
+  the legacy `#F!` form is refused, though AcerviNode already converts it.
 - **Mega itself supplies what Premiumize leaves out.** Asking
   `https://g.api.mega.co.nz/cs?n=<folder id>` with `[{"a":"f","c":1,"r":1}]`
   lists the folder without any key leaving the machine; names decrypt locally

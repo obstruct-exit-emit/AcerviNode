@@ -37,6 +37,51 @@ watchdog?") resolves to which of the two it is.
 
 ---
 
+## First, every session: the daily Premiumize API check
+
+**The aim is to import a Mega folder through Premiumize's own API, as soon as
+it has a way.** Until then AcerviNode rebuilds the tree itself: `internal/mega`
+reads the layout from Mega, and `premiumize/folders.go` recreates it in the
+cloud and tracks the transfers as one download. Neither of Premiumize's
+official sources offers a way to add a folder with its layout. So at the start
+of every session, run this in WSL:
+
+```sh
+python3 -I /root/premiumize-api-watch/check.py
+```
+
+It does nothing if it already ran that day. Otherwise it fetches Premiumize's
+API docs (`https://www.premiumize.me/api`) and its SwaggerHub listing
+(`https://api.swaggerhub.com/apis/premiumize.me/api`), and diffs each against
+the last snapshot kept beside it. Trust the docs page over SwaggerHub: it is
+newer, calls SwaggerHub "the old SwaggerHub spec", and documents more.
+
+- **Tell the user what it found**: one line if nothing changed, and every
+  change in full. They want to hear about any new feature, not only this one.
+- **What would count as the folder import:** a new endpoint, or a new
+  `transfer/create` parameter, that takes a folder link; a container answer
+  that carries paths or makes one transfer for the whole folder; or a path on
+  `transfer/list` items.
+- **Baseline, 2026-11-28:** `transfer/create` takes `src`, `folder_id` and
+  `password`. A container comes back as `type: "container"` with its links,
+  which the docs say to "submit one by one". Nothing in the Folders section
+  takes a link. The docs list three things the old spec lacks, none used
+  here yet: `transfer/retry` ("Re-queues a failed transfer"), that
+  `password`, and a `path` for `folder/list`. SwaggerHub's newest version is
+  1.7.2, last modified 2023-11-14.
+- **When the folder import appears,** verify it live first, with a Mega folder
+  that has a subfolder. Ask the user for one, and never write its key into the
+  repo. Then move the import onto it, keeping the client-side rebuild until
+  the official route is verified end to end: tree, status, files, zip and
+  delete.
+- **The docs lag behaviour**, so a live Premiumize test is a check too. If
+  `transfer/create` answers a Mega folder link with anything but
+  `type: "container"`, that is the change, whatever the docs say.
+- If the script is missing (this WSL box has been rebuilt before), fetch both
+  URLs by hand and compare them with the baseline above.
+
+---
+
 ## The seams
 
 - **`internal/debrid`** defines `TorrentProvider`, `UsenetProvider`,
