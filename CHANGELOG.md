@@ -37,6 +37,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A torrent added as a `.torrent` file is named after the torrent, as
+  qBittorrent does, not after the uploaded file.** Premiumize lists an upload
+  it has to download under the file's name (`Laserguns_archive.torrent`) until
+  it finishes, and the first name stored becomes the download's folder on
+  disk, so the folder ended in `.torrent`. The name is now read from the file
+  itself (`internal/torrentfile`), and one that is not a single plain path
+  element is ignored. The same name is used when a provider cannot report the
+  add straight away: the dashboard used the file's name then, and the
+  qBittorrent shim the infohash, which no later poll ever replaced.
 - **A restart could take five seconds and report failure.** A connection that
   had sent no request, which browsers and HTTP clients open as spares, held
   shutdown for Go's five second grace, the same as the shutdown timeout, so the

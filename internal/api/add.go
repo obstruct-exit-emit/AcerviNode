@@ -20,6 +20,7 @@ import (
 
 	"github.com/acervinode/acervinode/internal/database"
 	"github.com/acervinode/acervinode/internal/debrid"
+	"github.com/acervinode/acervinode/internal/torrentfile"
 )
 
 // resolveAddedVia determines whether a new download from one of this file's
@@ -213,7 +214,12 @@ func (s *Server) handleAddTorrent(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "could not read uploaded file", http.StatusBadRequest)
 			return
 		}
-		fallbackName = header.Filename
+		// The torrent's own name, as qBittorrent shows it; the uploaded file's
+		// only for a file that cannot be read as a torrent.
+		fallbackName = torrentfile.Name(data)
+		if fallbackName == "" {
+			fallbackName = header.Filename
+		}
 		id, err = p.AddTorrentFile(ctx, header.Filename, data, debrid.AddOptions{Name: header.Filename})
 	} else {
 		fallbackName = magnetDisplayName(magnet)

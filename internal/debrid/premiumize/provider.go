@@ -15,6 +15,7 @@ import (
 
 	"github.com/acervinode/acervinode/internal/debrid"
 	"github.com/acervinode/acervinode/internal/mega"
+	"github.com/acervinode/acervinode/internal/torrentfile"
 )
 
 // common is what the three kinds do identically.
@@ -104,7 +105,11 @@ func (p *Provider) AddMagnet(ctx context.Context, magnetURI string, _ debrid.Add
 }
 
 func (p *Provider) AddTorrentFile(ctx context.Context, filename string, data []byte, _ debrid.AddOptions) (debrid.ProviderDownloadID, error) {
-	return p.c.createFromFile(ctx, filename, data)
+	id, err := p.c.createFromFile(ctx, filename, data)
+	if err == nil {
+		p.c.rememberUpload(string(id), torrentfile.Name(data))
+	}
+	return id, err
 }
 
 func (p *Provider) List(ctx context.Context) ([]debrid.DownloadStatus, error) {

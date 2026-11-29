@@ -19,9 +19,12 @@ type fakeProvider struct {
 	// listCalls counts provider listings, so a test can assert the shims
 	// never cause one — see TestShimNeverCallsTheProvider.
 	listCalls int
-	mu        sync.Mutex
-	entries   map[debrid.ProviderDownloadID]*fakeEntry
-	nextID    int
+	// statusUnavailable makes Status fail, as a provider that has not
+	// reflected an add yet does, so the add path falls back on what it knows.
+	statusUnavailable bool
+	mu                sync.Mutex
+	entries           map[debrid.ProviderDownloadID]*fakeEntry
+	nextID            int
 }
 
 type fakeEntry struct {
@@ -106,6 +109,9 @@ func (f *fakeProvider) Status(_ context.Context, id debrid.ProviderDownloadID) (
 	e, ok := f.entries[id]
 	if !ok {
 		return debrid.DownloadStatus{}, fmt.Errorf("fake provider: %s not found", id)
+	}
+	if f.statusUnavailable {
+		return debrid.DownloadStatus{}, fmt.Errorf("fake provider: %s not indexed yet", id)
 	}
 	e.calls++
 	return f.statusFor(id, e), nil

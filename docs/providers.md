@@ -2095,6 +2095,12 @@ All of the following was observed against the live API:
   file there. Units are binary.
 - A new torrent can be named `Foo` until its metadata resolves; the magnet's
   `dn` is used instead.
+- An uploaded `.torrent` that Premiumize has to download is listed under the
+  uploaded file's name (`imposter_202010_archive.torrent`), switching back and
+  forth with the torrent's own name until it finishes (seen 2026-11-29). A
+  cached one is named after the torrent at once. The first name stored becomes
+  the download's folder, so AcerviNode reads the torrent's own name from the
+  upload (`internal/torrentfile`) and reports that until the transfer is done.
 - A torrent's speed, peers, size and time left exist only inside `message`,
   for example `30.34 MB/s from 20 peers, 155.3 MB of 421.7 MB,  8 seconds
   left`. The peer count can read 0 while data is arriving.

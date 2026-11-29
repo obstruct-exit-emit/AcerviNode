@@ -18,6 +18,7 @@ import (
 
 	"github.com/acervinode/acervinode/internal/database"
 	"github.com/acervinode/acervinode/internal/debrid"
+	"github.com/acervinode/acervinode/internal/torrentfile"
 )
 
 // handleAdd implements POST /api/v2/torrents/add. qBittorrent's real
@@ -183,7 +184,7 @@ func (s *Server) addMagnet(ctx context.Context, magnet, category, savePath strin
 		s.recordPendingAdd(ctx, database.KindTorrent, infohashFromMagnet(magnet), magnetDisplayName(magnet), category, savePath)
 		return err
 	}
-	return s.storeNewDownload(ctx, id, magnet, magnetHash(magnet), category, savePath)
+	return s.storeNewDownload(ctx, id, magnet, magnetDisplayName(magnet), magnetHash(magnet), category, savePath)
 }
 
 func (s *Server) addTorrentFile(ctx context.Context, filename string, data []byte, category, savePath string) error {
@@ -204,15 +205,17 @@ func (s *Server) addTorrentFile(ctx context.Context, filename string, data []byt
 		s.recordPendingAdd(ctx, database.KindTorrent, fileHash, filename, category, savePath)
 		return err
 	}
-	return s.storeNewDownload(ctx, id, "", fileHash, category, savePath)
+	// The torrent's own name, as qBittorrent shows it, for when the provider
+	// cannot say yet. The hash is already known, so no later poll renames it.
+	return s.storeNewDownload(ctx, id, "", torrentfile.Name(data), fileHash, category, savePath)
 }
 
 // storeNewDownload fetches the provider's own view of a just-added download
 // (for its hash and name) and records it locally. If the provider hasn't
-// reflected the add yet, a magnet-derived fallback keeps the add from
-// failing outright — *arr apps will see the row on their next /info poll
-// either way.
-func (s *Server) storeNewDownload(ctx context.Context, id debrid.ProviderDownloadID, magnet, fallbackHash, category, savePath string) error {
+// reflected the add yet, a fallback from the magnet or the file itself keeps
+// the add from failing outright — *arr apps will see the row on their next
+// /info poll either way.
+func (s *Server) storeNewDownload(ctx context.Context, id debrid.ProviderDownloadID, magnet, fallbackName, fallbackHash, category, savePath string) error {
 	p := s.defaultTorrent()
 	if p == nil {
 		return debrid.ErrNoProvider
@@ -222,7 +225,7 @@ func (s *Server) storeNewDownload(ctx context.Context, id debrid.ProviderDownloa
 		slog.Warn("qbittorrent: provider status not yet available after add, using fallback", "id", id, "error", err)
 		status = debrid.DownloadStatus{
 			ID:    id,
-			Name:  magnetDisplayName(magnet),
+			Name:  fallbackName,
 			Hash:  fallbackHash,
 			State: debrid.StateQueued,
 		}

@@ -64,6 +64,33 @@ type cache struct {
 	running   map[string]int64 // size last seen in a message, keyed by transfer id
 	eta       map[string]etaSeen
 	names     map[string]string // cloud folder names, by id
+	uploads   map[string]string // an uploaded .torrent's own name, by transfer id, until it finishes
+}
+
+// rememberUpload keeps an uploaded .torrent's own name for its transfer; see
+// status. Nothing is kept for a file that could not be read as a torrent.
+func (c *client) rememberUpload(id, name string) {
+	if name == "" {
+		return
+	}
+	c.cache.mu.Lock()
+	defer c.cache.mu.Unlock()
+	if c.cache.uploads == nil {
+		c.cache.uploads = map[string]string{}
+	}
+	c.cache.uploads[id] = name
+}
+
+// uploadName returns it, and forgets it once the transfer has finished: by
+// then Premiumize uses the torrent's name as well.
+func (c *client) uploadName(t transfer) string {
+	c.cache.mu.Lock()
+	defer c.cache.mu.Unlock()
+	name := c.cache.uploads[t.ID]
+	if t.complete() {
+		delete(c.cache.uploads, t.ID)
+	}
+	return name
 }
 
 func (c *client) forgetListing() {
@@ -242,6 +269,13 @@ func (c *client) status(ctx context.Context, t transfer, src source) (debrid.Dow
 		}
 		if st.Name == "" {
 			st.Name = src.name
+		}
+		// An uploaded .torrent Premiumize has to download is listed under the
+		// uploaded file's name ("Laserguns_archive.torrent"), and switches
+		// back and forth until it finishes. Its own name, read from the upload,
+		// keeps that out of the folder name too.
+		if name := c.uploadName(t); name != "" {
+			st.Name = name
 		}
 		if src.hash != "" {
 			st.OriginalURL = "magnet:?xt=urn:btih:" + src.hash
