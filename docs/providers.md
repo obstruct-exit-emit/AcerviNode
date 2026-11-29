@@ -2126,6 +2126,24 @@ All of the following was observed against the live API:
   was `finished` at once and the file in the folder both with and without it.
   That speed is Premiumize already holding the file, not the parameter.
   AcerviNode does not send it.
+- **A container file cannot import a folder either** (tried 2026-11-28).
+  Uploaded to `transfer/create`, a DLC holding two packages, `test` and
+  `test/sub folder`, was answered `type: "container"` with its three links
+  and nothing else: the package names, the only grouping a container
+  carries, were dropped, and nothing was created on the account. An RSDF,
+  which holds links only, was answered the same way, but only in pyLoad
+  0.4's encoding (AES-192-CFB8, IV = AES(FF...FF), one stream across all
+  lines); pyLoad's current encoding gets `Decrypt failed!`. The website
+  hands a container's links to the same one-at-a-time loop as a folder
+  link's. CCF was not tried: pyLoad reads it by having JDownloader's
+  service convert it to a DLC, so it carries no more than a DLC does.
+- **Nor does `transfer/directdl`** (tried 2026-11-28), though its docs give
+  each file a `path` inside its source: it answers a Mega folder with the
+  same `container` of links, and for one file of it gives only the file's
+  name as `path` (`sub folder test.txt`, not `test/sub folder/...`). That
+  `path` describes a torrent's layout, not a Mega folder's. `services/list`
+  leaves Mega out of `queue` although `transfer/create` takes its links: the
+  list is best-effort, as the docs say, so nothing should be gated on it.
 - Premiumize's API docs (`www.premiumize.me/api`) have no bulk or folder
   import either: they say to submit a container's links "one by one", and
   their Folders section only lists, searches, creates, renames, moves and
@@ -2222,6 +2240,13 @@ it as `test.zip`, and no file was adopted on its own. Importing it again while
 the first was there made `test (2)` and moved the files in; deleting both left
 nothing on the account or on disk.
 
+**Verified end to end** (2026-11-29, WSL): an uncached torrent with a
+subfolder, the Internet Archive's `Laserguns` item (three files at the top,
+four in `Laser Guns/`), added as a Managed download from its `.torrent` file.
+Premiumize's cloud folder held the torrent's exact layout, it reached disk
+the same way with every MD5 matching the Archive's, and deleting it left
+nothing on the account or on disk.
+
 **Verified end to end** (2026-11-27, WSL): a cached magnet added through the
 qBittorrent shim was fetched to disk with matching checksums, and a one-file
 Mega folder was added through the dashboard API. NZBs from SABnzbd's own test
@@ -2238,7 +2263,8 @@ progress never going backwards.
 - The `queued` and `seeding` statuses.
 - A real indexer's NZB, as opposed to SABnzbd's test posts.
 - When a repeated NZB is accepted and when it is refused.
-- Nested folders on a real release.
+- A torrent nested more than one level deep, and an NZB whose archive holds
+  folders: no legal NZB of that kind was found.
 - Rate limiting: no limits are documented and none was provoked.
 - A real \*arr application.
 
