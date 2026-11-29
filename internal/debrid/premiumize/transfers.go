@@ -63,6 +63,7 @@ type cache struct {
 	sizes     map[string]int64 // keyed by folder or file id
 	running   map[string]int64 // size last seen in a message, keyed by transfer id
 	eta       map[string]etaSeen
+	names     map[string]string // cloud folder names, by id
 }
 
 func (c *client) forgetListing() {
@@ -204,6 +205,9 @@ func (c *client) list(ctx context.Context, kind sourceKind) ([]debrid.DownloadSt
 }
 
 func (c *client) statusByID(ctx context.Context, id debrid.ProviderDownloadID) (debrid.DownloadStatus, error) {
+	if g, ok := parseGroup(id); ok {
+		return c.groupStatus(ctx, g)
+	}
 	t, err := c.findTransfer(ctx, id)
 	if err != nil {
 		return debrid.DownloadStatus{}, err
@@ -344,11 +348,12 @@ type etaSeen struct {
 }
 
 type item struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Type string `json:"type"`
-	Size int64  `json:"size"`
-	Link string `json:"link"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Size     int64  `json:"size"`
+	Link     string `json:"link"`
+	FolderID string `json:"folder_id"` // item/details only: the folder it is in
 }
 
 func (c *client) itemDetails(ctx context.Context, id string) (item, error) {
@@ -436,6 +441,13 @@ func (c *client) sizeOf(ctx context.Context, t transfer) (int64, error) {
 }
 
 func (c *client) files(ctx context.Context, id debrid.ProviderDownloadID) ([]debrid.DownloadFile, error) {
+	if g, ok := parseGroup(id); ok {
+		files, err := c.groupFiles(ctx, g)
+		if err != nil {
+			return nil, fmt.Errorf("premiumize: files: %w", err)
+		}
+		return files, nil
+	}
 	t, err := c.findTransfer(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("premiumize: files: %w", err)
@@ -463,12 +475,18 @@ func (c *client) link(ctx context.Context, fileID string) (string, error) {
 }
 
 func (c *client) zipLink(ctx context.Context, id debrid.ProviderDownloadID) (string, error) {
-	t, err := c.findTransfer(ctx, id)
-	if err != nil {
-		return "", fmt.Errorf("premiumize: zip link: %w", err)
-	}
 	form := url.Values{}
+	g, isGroup := parseGroup(id)
+	var t transfer
+	if !isGroup {
+		var err error
+		if t, err = c.findTransfer(ctx, id); err != nil {
+			return "", fmt.Errorf("premiumize: zip link: %w", err)
+		}
+	}
 	switch {
+	case isGroup:
+		form.Set("folders[]", g.root)
 	case t.FolderID != nil && *t.FolderID != "":
 		form.Set("folders[]", *t.FolderID)
 	case t.FileID != nil && *t.FileID != "":
@@ -485,9 +503,12 @@ func (c *client) zipLink(ctx context.Context, id debrid.ProviderDownloadID) (str
 	return out.Location, nil
 }
 
-// delete removes a transfer. Observed: this removes a finished transfer's
-// folder too. Not verified: whether a single-file transfer's file goes with it.
+// delete removes a transfer, and with it a finished transfer's folder or, for a
+// single file, its file (both observed).
 func (c *client) delete(ctx context.Context, id debrid.ProviderDownloadID) error {
+	if g, ok := parseGroup(id); ok {
+		return c.deleteGroup(ctx, g)
+	}
 	defer c.forgetListing()
 	if err := c.post(ctx, "/transfer/delete", url.Values{"id": {string(id)}}, nil); err != nil {
 		return fmt.Errorf("premiumize: delete: %w", err)

@@ -991,6 +991,7 @@ func (im *Importer) refreshKind(ctx context.Context, kind database.Kind, name st
 		logTickError(ctx, "importer: list downloads failed", "provider", name, "kind", kind, "error", err)
 		return
 	}
+	rows, statuses = im.foldGroups(ctx, name, kind, p, rows, statuses)
 	// Only this pass ever concludes a download has vanished, and only once
 	// the provider has proven steady — see database.RefreshOptions.
 	im.db.RefreshFromProvider(ctx, rows, statuses, fetchedAt, database.RefreshOptions{
@@ -999,6 +1000,76 @@ func (im *Importer) refreshKind(ctx context.Context, kind database.Kind, name st
 		Kind:          kind,
 	})
 	im.discoverManual(ctx, kind, p.Name(), rows, statuses, freshInstall)
+}
+
+// foldGroups makes a download that stands for several items on the account
+// look like the one download it is, to the refresh and to discovery.
+//
+// A provider can make one download out of several items -- Premiumize imports
+// a Mega folder as one transfer per file (see debrid.GroupedDownloads). Its
+// listing still shows each item. Left alone, the refresh would find the
+// download itself missing, since no item carries its id, and discovery would
+// adopt every item as a Manual download of its own. So the items are taken out
+// of the listing and the download's own status, from the provider's Status,
+// put in their place.
+//
+// The items of a download deleted moments ago are taken out too, for as long
+// as its tombstone lasts, as a listing can still show them briefly. A download
+// whose status cannot be had this tick is left out of the refresh rather than
+// read as vanished, and one already on disk is not asked about: the provider's
+// state no longer matters to it, and its copy may well be gone.
+func (im *Importer) foldGroups(ctx context.Context, providerName string, kind database.Kind, p provider, rows []*database.Download, statuses []debrid.DownloadStatus) ([]*database.Download, []debrid.DownloadStatus) {
+	g, ok := p.(debrid.GroupedDownloads)
+	if !ok {
+		return rows, statuses
+	}
+	members := map[debrid.ProviderDownloadID]bool{}
+	hide := func(id debrid.ProviderDownloadID) bool {
+		ms := g.Members(id)
+		for _, m := range ms {
+			members[m] = true
+		}
+		return len(ms) > 0
+	}
+
+	kept := make([]*database.Download, 0, len(rows))
+	var own []debrid.DownloadStatus
+	for _, d := range rows {
+		id := debrid.ProviderDownloadID(d.ProviderDownloadID)
+		if !hide(id) || d.State == database.StateReadyForImport {
+			kept = append(kept, d)
+			continue
+		}
+		st, err := p.Status(ctx, id)
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("importer: could not refresh a grouped download, leaving it for the next tick", "id", d.ID, "name", d.Name, "error", err)
+			}
+			continue
+		}
+		kept = append(kept, d)
+		own = append(own, st)
+	}
+
+	deleted, err := im.db.RecentlyDeletedDownloads(ctx, providerName, kind)
+	if err != nil {
+		logTickError(ctx, "importer: get recently deleted downloads failed", "provider", providerName, "kind", kind, "error", err)
+	}
+	for id := range deleted {
+		hide(debrid.ProviderDownloadID(id))
+	}
+	if len(members) == 0 {
+		return rows, statuses
+	}
+
+	// A new slice: statuses may be the shared listing cache's own.
+	out := make([]debrid.DownloadStatus, 0, len(statuses)+len(own))
+	for _, st := range statuses {
+		if !members[st.ID] {
+			out = append(out, st)
+		}
+	}
+	return kept, append(out, own...)
 }
 
 // refreshActiveDownloads is the fast path's entry point: for every Managed

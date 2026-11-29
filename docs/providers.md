@@ -2098,13 +2098,47 @@ All of the following was observed against the live API:
 - A torrent's speed, peers, size and time left exist only inside `message`,
   for example `30.34 MB/s from 20 peers, 155.3 MB of 421.7 MB,  8 seconds
   left`. The peer count can read 0 while data is arriving.
-- Deleting a finished transfer also deletes its folder.
+- Deleting a finished transfer also deletes its folder, or its file for a
+  single-file transfer.
+- `transfer/create` takes a `folder_id`. Link transfers given the same one
+  put their files together in that cloud folder, and `zip/generate` zips it.
+  Each remains its own transfer, reporting `file_id` and no `folder_id`.
+  **A link already held does not move**: it returns the existing transfer id,
+  and its file stays where it was, leaving the new folder empty.
+  Deleting the transfers empties the folder but leaves it. `folder_id` does
+  not change how a folder link is answered: still a `container`.
+- Premiumize refuses a second folder of the same name in one place:
+  `This folder already exists.` `folder/paste` moves a file, and its item id
+  stays the same.
 - A folder link (seen with Mega) creates nothing and answers
   `type: "container"` with the links inside. A container of one link is
-  followed. One holding several comes back from `AddLink` as a
-  `debrid.ContainerError` listing them, and the native add makes one download
-  per link (see [API](api.md#folder-links)).
-- A Mega file link becomes an ordinary `directlink` transfer that Premiumize
+  followed. A Mega folder never reaches that path: it is imported whole (see
+  [Mega folder imports](#mega-folder-imports)). Any other container holding
+  several links comes back from `AddLink` as a `debrid.ContainerError` listing
+  them, and the native add makes one download per link (see
+  [API](api.md#folder-links)).
+- **How the website imports a folder** (read from its public
+  `/js/transfers.js`, 2026-11-28): a `container` reply only lists the links,
+  and each is then submitted on its own into whichever cloud folder is
+  selected. There is no bulk import. It sends `type=directdebrid` with each,
+  which the API docs do not mention. It made no visible
+  difference: with a Mega file the account had downloaded before, the transfer
+  was `finished` at once and the file in the folder both with and without it.
+  That speed is Premiumize already holding the file, not the parameter.
+  AcerviNode does not send it.
+- The published API spec (SwaggerHub `premiumize.me/api` 1.7.2) has no bulk
+  or folder import either. Only the modern
+  `mega.nz/folder/ID#KEY` form is accepted; the legacy `#F!` form is
+  refused, though AcerviNode already converts it.
+- **Mega itself supplies what Premiumize leaves out.** Asking
+  `https://g.api.mega.co.nz/cs?n=<folder id>` with `[{"a":"f","c":1,"r":1}]`
+  lists the folder without any key leaving the machine; names decrypt locally
+  with the key from the link (AES-128: ECB for node keys, CBC for
+  attributes). The one-file folder gave its name, the file's name and size,
+  and a file handle equal to the one in Premiumize's `/file/<handle>` link.
+  A folder with a subfolder decrypted the same way.
+- Without that, a Mega file link becomes an ordinary `directlink` transfer
+  that Premiumize
   downloads itself, with real `progress` and a message such as
   `Downloading... 5% done.`. Its `job/src` redirects to a temporary CDN
   address, not to the original link.
@@ -2141,6 +2175,48 @@ name and `transfer/directdl` the file list, with no transfer created and no
 change seen in the fair-use allowance. An uncached torrent's `directdl` just
 fails. There are no seeder or peer counts.
 
+#### Mega folder imports
+
+A Mega folder link is imported as **one download, laid out exactly as on
+Mega**, in Premiumize's cloud and on disk. Premiumize cannot take one that way
+(above), so AcerviNode rebuilds it, as JDownloader does
+(`setRelativeDownloadFolderPath` in its Mega folder decrypter):
+
+1. `internal/mega` reads the folder's layout from Mega's own listing. Only the
+   folder's public id is sent; names decrypt locally.
+2. A cloud folder is created for the folder and each folder inside it,
+   numbered on a clash (`test (2)`). The download keeps Mega's name.
+3. Each file is added with `transfer/create` and the `folder_id` of its own
+   folder. A failure part way removes what was created.
+
+Premiumize records nothing that ties those transfers together, so the
+download's id does: `folder:<cloud folder>:<transfer>,<transfer>,...`, with a
+transfer the account already held written `<transfer>@<cloud folder>`. The
+provider reports it through `debrid.GroupedDownloads`, and the importer folds
+the transfers out of the listing (`foldGroups`) so they are never adopted as
+downloads of their own.
+
+- **Status** sums the transfers: size, speed and the longest time left;
+  progress weighted by size once every size is known; an error if any transfer
+  failed or is gone from the account.
+- **Files** walk the cloud folder, so paths come out as on Mega. A held file is
+  first moved into place with `folder/paste`. A folder that is still short
+  once every transfer has finished is an error, never a partial list.
+- **Delete** removes the transfers and the folder, but leaves a transfer whose
+  file a later import of the same folder has moved into its own.
+- **Zip** zips the cloud folder: the whole tree in one file.
+
+Limits: Mega only, at most 100 files, and two files of one name in one folder
+are not handled. Importing a folder again while the first import is still on
+the account moves its files to the new one.
+
+**Verified end to end** (2026-11-28, WSL): a Mega folder of three files, one
+empty and in a subfolder, imported as one Managed download. It reached disk as
+`test/...` with the subfolder, Premiumize held the identical tree and zipped
+it as `test.zip`, and no file was adopted on its own. Importing it again while
+the first was there made `test (2)` and moved the files in; deleting both left
+nothing on the account or on disk.
+
 **Verified end to end** (2026-11-27, WSL): a cached magnet added through the
 qBittorrent shim was fetched to disk with matching checksums, and a one-file
 Mega folder was added through the dashboard API. NZBs from SABnzbd's own test
@@ -2152,12 +2228,11 @@ progress never going backwards.
 **Not verified:**
 
 - Speeds in GB/s, and a time left in hours or days.
-- A real folder link holding more than one file. Handling it is covered by
-  tests against the response shape seen for a one-file folder.
+- A Mega folder import whose files Premiumize has to download, rather than
+  holds already, and a folder nested more than one level deep.
 - The `queued` and `seeding` statuses.
 - A real indexer's NZB, as opposed to SABnzbd's test posts.
 - When a repeated NZB is accepted and when it is refused.
-- Whether deleting a single-file transfer also removes the file.
 - Nested folders on a real release.
 - Rate limiting: no limits are documented and none was provoked.
 - A real \*arr application.

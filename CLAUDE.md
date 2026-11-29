@@ -191,6 +191,15 @@ folder — after the uploaded file. An indexer link carries its API key.
 `AddNZBURL` therefore drops a name containing `://` and uses the server's file
 name or the path, never the query.
 
+**A grouped download's transfers never become downloads of their own.** A Mega
+folder on Premiumize is one download standing for many transfers, and its id
+(`folder:<cloud folder>:<transfers>`) is the only record of which. `refreshKind`
+folds them out of the listing and puts the group's own status in
+(`foldGroups`), also for a group deleted moments ago. Skip that and every file
+is adopted as a Manual download while the folder itself is flagged vanished.
+`groupFiles` errors on a short folder rather than return part of it, or the
+importer fetches half a folder and calls it done.
+
 **A refresh is ordered by the provider's record time, not ours, and never
 moves `provider_completed` backwards.** TorBox's bulk listing can answer a
 later request with an older record, so `fetchedAt` alone let stale answers win

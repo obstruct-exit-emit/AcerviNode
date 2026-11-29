@@ -8,8 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **A folder link holding several files adds one download per file** (up to
-  100). Premiumize's reply to a Mega folder used to be refused.
+- **A Mega folder link on Premiumize imports as one download, laid out exactly
+  as on Mega**: its name and subfolders are kept in Premiumize's cloud and on
+  disk, and it zips as one. Premiumize only takes such a link as a list of
+  files, so AcerviNode reads the layout from Mega itself (the key in the link
+  never leaves the machine) and rebuilds it. Importing the same folder again
+  while the first is still on the account works; Premiumize's copy is then
+  named `test (2)`.
+- **Other folder links holding several files add one download per file** (up
+  to 100), where they used to be refused.
 - **Premiumize previews cached torrents** on the add form: name, size and
   files.
 - **The setup wizard offers TorBox, Premiumize or AllDebrid**, not only

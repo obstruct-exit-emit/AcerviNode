@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/acervinode/acervinode/internal/debrid"
+	"github.com/acervinode/acervinode/internal/mega"
 )
 
 // common is what the three kinds do identically.
@@ -88,6 +89,7 @@ var (
 	_ debrid.TorrentInfoProvider = (*Provider)(nil)
 	_ debrid.UsenetProvider      = (*UsenetProvider)(nil)
 	_ debrid.WebDownloadProvider = (*WebDownloadProvider)(nil)
+	_ debrid.GroupedDownloads    = (*WebDownloadProvider)(nil)
 )
 
 // NewProviders builds the three providers for one account. name is the registry
@@ -290,10 +292,14 @@ func (p *UsenetProvider) CheckCached(context.Context, []string) (map[string]bool
 }
 
 // AddLink adds a hoster or direct link. A magnet is refused, as it would turn
-// up in the torrent list instead.
+// up in the torrent list instead. A Mega folder link is imported whole, laid
+// out as on Mega -- see importFolder.
 func (p *WebDownloadProvider) AddLink(ctx context.Context, link string, _ debrid.AddOptions) (debrid.ProviderDownloadID, error) {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(link)), "magnet:") {
 		return "", errors.New("premiumize: add link: that is a magnet; add it as a torrent")
+	}
+	if l, ok := mega.ParseFolderLink(link); ok {
+		return p.c.importFolder(ctx, l)
 	}
 	return p.c.createFromLink(ctx, link)
 }

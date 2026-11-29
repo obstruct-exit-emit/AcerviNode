@@ -131,6 +131,7 @@ internal/debrid/           provider interfaces (Torrent/Usenet/WebDownload/
     torbox/                  TorBox client + all three provider adapters
     alldebrid/               AllDebrid client + torrent and web-download adapters
     premiumize/              Premiumize client + all three provider adapters
+internal/mega/            reads a public Mega folder's layout, for folder imports
 internal/backup/          scheduled VACUUM INTO snapshots of the database
 internal/tlscert/          self-signed certificate generation for the HTTPS listener
 internal/importer/        Completed Download Handling: fetches provider_completed

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/acervinode/acervinode/internal/debrid"
+	"github.com/acervinode/acervinode/internal/mega"
 )
 
 const (
@@ -59,11 +60,15 @@ type Option func(*client)
 // WithBaseURL points the client somewhere else, for tests.
 func WithBaseURL(u string) Option { return func(c *client) { c.baseURL = u } }
 
+// WithMegaURL points folder imports at another Mega API, for tests.
+func WithMegaURL(u string) Option { return func(c *client) { c.megaURL = u } }
+
 // WithRequestTimeout bounds each API call.
 func WithRequestTimeout(d time.Duration) Option { return func(c *client) { c.timeout = d } }
 
 type client struct {
 	baseURL string
+	megaURL string
 	apiKey  string
 	timeout time.Duration
 	http    *http.Client
@@ -74,6 +79,7 @@ type client struct {
 func newClient(apiKey string, opts ...Option) *client {
 	c := &client{
 		baseURL: defaultBaseURL,
+		megaURL: mega.DefaultAPI,
 		apiKey:  apiKey,
 		timeout: defaultRequestTimeout,
 		// Redirects are never followed: /job/src answers with a redirect to a

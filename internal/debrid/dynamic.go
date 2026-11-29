@@ -535,3 +535,16 @@ func (d *DynamicWebDownloadProvider) CheckCached(ctx context.Context, hashes []s
 	}
 	return p.CheckCached(ctx, hashes)
 }
+
+// Members satisfies GroupedDownloads for whichever provider is current, and
+// answers nothing for one that has no grouped downloads.
+func (d *DynamicWebDownloadProvider) Members(id ProviderDownloadID) []ProviderDownloadID {
+	p, err := d.current()
+	if err != nil {
+		return nil
+	}
+	if g, ok := p.(GroupedDownloads); ok {
+		return g.Members(id)
+	}
+	return nil
+}

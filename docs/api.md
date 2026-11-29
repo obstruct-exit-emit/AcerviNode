@@ -319,9 +319,14 @@ sends.
 
 ### Folder links
 
-Some providers answer a folder link with the links inside it (Premiumize, for
-a Mega folder). `POST /api/v1/downloads/webdl` then adds **one download per
-file**, each with its own progress and Re-add, all with the request's
+A **Mega folder link added to Premiumize** is imported whole: one download,
+named after the folder and laid out exactly as on Mega, in Premiumize's cloud
+and on disk. Its detail view lists the files with their paths, and its zip
+link gives the whole tree. See
+[Providers](providers.md#mega-folder-imports).
+
+Any other folder link a provider answers with the links inside it adds
+**one download per file**, each with its own progress and Re-add, all with the request's
 category and Managed settings, on the provider that listed them.
 
 The response is `201` with the first download, plus `container_added` and, if
