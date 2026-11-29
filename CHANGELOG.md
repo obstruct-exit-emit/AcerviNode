@@ -23,10 +23,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   TorBox, and the add form no longer names TorBox.
 - **Premiumize** as a third provider: torrents, usenet and web downloads. Its
   response shapes were checked against the live API, which differs from the
-  documentation in several places. A folder link adds one download per file. A cached torrent has been fetched to disk through the
-  qBittorrent shim, and NZBs by file and by link through both the SABnzbd shim
-  and the dashboard; no real *arr app has been tried. See docs/providers.md
-  for what is unverified.
+  documentation in several places. A Mega folder is imported whole (above);
+  any other folder link adds one download per file. Torrents, cached and not,
+  as magnets and as `.torrent` files, have been fetched to disk, one of them
+  through the qBittorrent shim, and NZBs by file and by link through both the
+  SABnzbd shim and the dashboard; no real *arr app has been tried. See
+  docs/providers.md for what is unverified.
 
 - **Sample files are skipped by default** (`skip_sample_files`). A release's
   sample clip — a video named "sample" as a whole word, or in a `Sample`
@@ -37,6 +39,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Documentation that would have misled an install.** The configuration
+  reference listed environment variables seven settings do not have
+  (`backup_interval_hours`, `backup_keep`, `backup_dir`, `base32_infohashes`,
+  `decode_base64_links` and the two Managed-add defaults): they are read from
+  `config.yaml` only. The installation guide never said the systemd unit needs
+  `data_dir` and `download_dir` set — left at their relative defaults the
+  service exits at once (`mkdir ./data: read-only file system`) — and the
+  README's quick start built a binary with no web UI. The warning that a
+  member account can obtain the provider API key was measured on TorBox only:
+  Premiumize's links carry no key.
 - **A torrent added as a `.torrent` file is named after the torrent, as
   qBittorrent does, not after the uploaded file.** Premiumize lists an upload
   it has to download under the file's name (`Laserguns_archive.torrent`) until

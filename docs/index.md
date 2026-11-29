@@ -31,7 +31,6 @@ This is the same trick [decypharr](https://github.com/sirrobot01/decypharr) uses
 AcerviNode is a from-scratch alternative: one static Go binary, an embedded SQLite
 store, and no Docker or FUSE requirement anywhere — including Completed Download
 Handling, which fetches finished downloads to local disk over plain HTTP rather
-than mounting anything. That's the whole stack, not just the compat shims, which
-is why it builds and runs on Windows as readily as on Linux — though the
-packaged, supported deployment is Linux with systemd, and there is no Windows
-build published.
+than mounting anything. That's the whole stack, not just the compat shims. The
+packaged, supported deployment is Linux with systemd; the binary also
+cross-compiles for Windows, but no Windows build is published or tested.

@@ -3,8 +3,8 @@
 This walks through running AcerviNode with a real [TorBox](https://torbox.app) API
 key and pointing Sonarr at it — once as a qBittorrent client, once as a SABnzbd
 client. Either path exercises the full add → track → resolve flow through TorBox.
-This is also the manual verification procedure for this vertical slice: there's no
-CI account, so this is how it gets proven against a live provider.
+It is also how a change gets proven against a live provider: CI has no provider
+account.
 
 ## 1. Get a TorBox API key
 
@@ -58,8 +58,8 @@ there directly, or wait for Sonarr's own import step to find them.
 Settings → Download Clients → Add → SABnzbd:
 
 - Host: `localhost` (or the AcerviNode host), Port: `7846`
-- API Key: any value you configured AcerviNode to accept (see
-  [Configuration](configuration.md))
+- API Key: your `api_key`, the same one the qBittorrent client uses as its
+  password
 - Click **Test** — this exercises AcerviNode's `mode=version` and API-key check
   and should succeed
 
@@ -101,14 +101,13 @@ Multi-provider support has shipped, so TorBox isn't the only option. AllDebrid
 and Premiumize work the same way: **Settings → Provider** has a card for every provider this
 build supports, whether or not it's configured yet — paste a key and hit Test.
 
-Two things worth knowing:
+Three things worth knowing:
 
 - **AllDebrid has no usenet service.** It handles torrents and hoster links
-  only, and simply never appears as an option for a usenet add. Keep TorBox
-  configured if you want usenet.
+  only, and simply never appears as an option for a usenet add. Keep TorBox or
+  Premiumize configured if you want usenet.
 - **Premiumize is new.** It does all three kinds; see
   [what is still unverified](providers.md#premiumize-internaldebridpremiumize).
-
 - **One service can hold two accounts.** Each provider card has an "Add another
   account" action; the entries are fully independent, right down to separate
   rate-limit backoff, so one account being throttled doesn't slow the other.

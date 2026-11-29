@@ -16,7 +16,20 @@ sudo install -m 644 acervinode-*/acervinode.service /etc/systemd/system/acervino
 ```
 
 Create `/etc/acervinode/config.yaml` (see [Configuration](configuration.md)) and
-make it writable by the service account:
+make it writable by the service account. It must at least say where data and
+downloads go:
+
+```yaml
+data_dir: /var/lib/acervinode
+download_dir: /var/lib/acervinode/downloads
+```
+
+Both defaults (`./data`, `./downloads`) are relative to the working directory,
+and the unit sets none, so systemd runs AcerviNode from `/`, which
+`ProtectSystem=strict` makes read-only. Left unset, it exits at once with
+`create data dir: mkdir ./data: read-only file system`, and `Restart=always`
+turns that into a restart loop. Provider keys can go in this file too, or be
+added later in the web UI.
 
 ```sh
 sudo chown acervinode:acervinode /etc/acervinode/config.yaml
@@ -128,7 +141,8 @@ binary, run under systemd (see the release steps above, or
 [packaging/acervinode.service](../packaging/acervinode.service) directly if
 building from source). The unit is hardened (`ProtectSystem=strict`,
 `NoNewPrivileges`, a dedicated `acervinode` user) with write access scoped to
-`/var/lib/acervinode`.
+`/var/lib/acervinode` and `/etc/acervinode` — the second because every live
+settings change rewrites `config.yaml`.
 
 ### A custom `download_dir` needs its own `ReadWritePaths`
 
@@ -244,7 +258,7 @@ sudo chmod 600 /etc/acervinode/config.yaml
 sudo systemctl start acervinode
 ```
 
-Two things worth knowing before you do:
+Three things worth knowing before you do:
 
 - **The two halves can be restored independently, and often should be.** The
   database is the download history; the config is your settings, keys and

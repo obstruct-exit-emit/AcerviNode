@@ -55,9 +55,9 @@ can be configured either way and land on the same download pipeline underneath.
 | Premiumize | ✅ | ✅ | ✅ | new, [partly verified](docs/providers.md#premiumize-internaldebridpremiumize) |
 | Others (Real-Debrid, Debrid-Link) | — | — | — | planned |
 
-"Web Downloads" debrids a direct link from a hoster (Mega, 1Fichier, Mediafire,
-and ~160 others TorBox currently supports) — no torrent or NZB involved, just a
-plain URL.
+"Web Downloads" debrids a direct link from a hoster (Mega, 1Fichier, Mediafire
+and the rest of each provider's own hoster list — TorBox's names about 170) —
+no torrent or NZB involved, just a plain URL.
 
 AllDebrid has no usenet service at all, so it never appears as an option for a
 usenet add — a provider simply doesn't show up for a kind it can't do. Its
@@ -65,9 +65,10 @@ hoster debriding *is* supported: unlocking is synchronous with nothing to poll,
 so AcerviNode saves the link to the account, which gives it something durable to
 list, track and delete like any other download.
 
-Premiumize does all three kinds but is new: cached torrents, NZB files and
-links, and Mega folders have been tried live; a real \*arr app has not. A Mega
-folder is imported whole, laid out exactly as on Mega. See
+Premiumize does all three kinds but is new: torrents (cached or not, as magnets
+and as `.torrent` files), NZB files and links, and Mega folders have been tried
+live; a real \*arr app has not. A Mega folder is imported whole, laid out
+exactly as on Mega. See
 [Providers](docs/providers.md#premiumize-internaldebridpremiumize).
 
 **More than one account** is supported, on the same service or different ones —
@@ -98,7 +99,9 @@ the storage layer.
 - Once a download finishes on the provider side, `internal/importer` fetches the
   actual files over plain HTTP and writes them to `save_path` — the same thing a
   normal download client does, just sourced from a debrid CDN link instead of
-  BitTorrent/NNTP. No FUSE, no Linux-only mount, so it builds and runs on Windows too — though the packaged, supported deployment is Linux with systemd.
+  BitTorrent/NNTP. No FUSE and no mount: the binary is plain Go and
+  cross-compiles for Windows, but Linux with systemd is the only deployment
+  that is packaged or tested.
 - A fetch that fails is retried with exponential backoff, not forever and not
   instantly — `import_max_retries` (default 5) caps how many attempts a download
   gets before it's moved to `error` instead of retried again.
@@ -150,7 +153,7 @@ the storage layer.
 - Embedded, ordered migrations
 - **Automatic backups, opt-in** — a snapshot is a pair: the SQLite database
   (download history) and a copy of `config.yaml` (every setting, every provider
-  keys, and every login account). The second is the one nothing else can hand
+  key, and every login account). The second is the one nothing else can hand
   back, so setting `backup_interval_hours` is worth doing. Off until you do,
   because that half is a plaintext copy of your credentials and writing one on
   a schedule should be a decision. Both files are written `0600`, and the pair
@@ -196,18 +199,21 @@ Worth reading before you install it, so nothing here is a surprise later.
 
 **Things worth knowing before you rely on it**
 
-- **A member account is trusted with the provider account.** Anyone who can
-  sign in as a member can obtain a download link that carries your provider
-  API key — see [API](docs/api.md#direct-file-downloads) for exactly why and
-  what was measured. Create member accounts only for people you'd trust with
-  the provider credentials themselves.
+- **A member account is trusted with the provider account.** With TorBox
+  configured, anyone who can sign in as a member can obtain a download link
+  that carries your TorBox API key — see
+  [API](docs/api.md#direct-file-downloads) for exactly why and what was
+  measured. (Premiumize's links carry no key; AllDebrid's are unchecked.)
+  Create member accounts only for people you'd trust with the provider
+  credentials themselves.
 - **Retention is off by default.** `cleanup_after_days`,
   `cleanup_error_after_days` and `stuck_download_timeout_minutes` all default
   to `0`, meaning nothing is ever removed automatically. That is deliberate —
   every one of them deletes things, and a default that quietly discards data
   is a bad default — but it does mean history and local files accumulate
-  until you turn them on. Backups are the exception and default to **on**,
-  since doing nothing there is the only case that costs you something.
+  until you turn them on. Backups are off by default too, for a different
+  reason: a snapshot includes a plaintext copy of every credential, so taking
+  them on a schedule should be a decision (see Storage above).
 
   Sensible starting values, if you want them on: `cleanup_after_days: 7`
   (a week to notice a bad import before a handed-off download is tidied),
@@ -222,19 +228,20 @@ Worth reading before you install it, so nothing here is a surprise later.
 ## Quick start
 
 ```sh
-go build ./cmd/acervinode
+make build      # builds the web UI, then the binary that embeds it
 ./acervinode
 ```
 
-Then open `http://localhost:7846` for the dashboard. Full steps, including
+Then open `http://localhost:7846` for the dashboard. (A bare `go build` skips
+the UI: the page stays empty until the frontend has been built.) Full steps, including
 pointing Sonarr at AcerviNode as either a qBittorrent or a SABnzbd client:
 [Installation](docs/installation.md) · [Quickstart](docs/quickstart.md).
 
 > Tagged releases publish Linux amd64/arm64 binaries with a systemd unit — see
 > [Installation](docs/installation.md). No Docker image, no packaged Windows
 > build — not currently planned (see the [roadmap](ROADMAP.md)); production
-> deployment targets Linux, same as LibriNode, though every feature runs the same
-> on Windows for local development.
+> deployment targets Linux, same as LibriNode. The binary cross-compiles for
+> Windows, but nothing is tested there.
 
 ## Documentation
 
@@ -249,6 +256,7 @@ pointing Sonarr at AcerviNode as either a qBittorrent or a SABnzbd client:
 | [SABnzbd API](docs/sabnzbd-api.md) | Which SABnzbd API surface is emulated, and how NZB adds map onto a provider's usenet service |
 | [Development](docs/development.md) | Building, layout, contributing |
 | [Roadmap](ROADMAP.md) | Development history and what's next |
+| [Changelog](CHANGELOG.md) | What changed in each release, and why |
 
 ## Architecture
 
@@ -280,7 +288,7 @@ pointing Sonarr at AcerviNode as either a qBittorrent or a SABnzbd client:
   plain-HTTP listener keeps running unchanged either way. A TLS reverse proxy
   in front is still perfectly reasonable.
 - **Know what a `member` account grants.** Members are refused every endpoint
-  that could reveal a provider credential — but a provider download link
+  that could reveal a provider credential — but a TorBox download link
   carries the API key inside the URL (TorBox authorizes its CDN that way, and
   the link is useless without it), and resolving those links is exactly what
   the member tier is for. So a member account is effectively trusted with the
@@ -290,11 +298,11 @@ pointing Sonarr at AcerviNode as either a qBittorrent or a SABnzbd client:
 ## Development
 
 ```sh
-cd web && npm install && npm run build && cd ..   # frontend (Node 22+)
+cd web && npm ci && npm run build && cd ..        # frontend (Node 22+)
 go build ./cmd/acervinode                          # backend (Go 1.25+)
 ./acervinode                                       # http://localhost:7846
-go test ./...
-go vet ./...
+go vet ./... && go test ./internal/... ./cmd/... -timeout 600s   # on Linux
+cd web && npm test                                 # frontend suites
 ```
 
 See [Development](docs/development.md) for the full package layout.

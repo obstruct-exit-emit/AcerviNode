@@ -13,8 +13,9 @@ Premiumize). It
 impersonates qBittorrent and SABnzbd so Sonarr/Radarr/Lidarr/Readarr can hand it
 grabs, sends them to a debrid provider, waits for the provider to finish, then
 fetches the resolved files to local disk over plain HTTP. One static Go binary
-with an embedded React dashboard and a pure-Go SQLite database. ~40k lines of
-Go, ~9k of TypeScript. Linux + systemd is the packaged deployment.
+with an embedded React dashboard and a pure-Go SQLite database. ~47k lines of
+Go (more than half of it tests), ~9k of TypeScript. Linux + systemd is the
+packaged deployment.
 
 **Managed vs Manual** is the central distinction. Managed downloads (added by an
 \*arr app, or by hand through the UI marked as Managed) are auto-fetched to
@@ -101,9 +102,11 @@ newer, calls SwaggerHub "the old SwaggerHub spec", and documents more.
   renders them. Adding one means touching all four plus `web/src/api.ts`.
 
 Sentinel errors matter: `debrid.ErrNoProvider`, `ErrRateLimited`,
-`ErrHostNotSupported`, `ErrTorrentInfoUnsupported`. They are resolved through
-`errors.Is` across wrapping layers — map new provider failures onto them rather
-than inventing parallel ones.
+`ErrHostNotSupported`, `ErrTorrentInfoUnsupported`, `ErrCacheCheckUnsupported`.
+They are resolved through `errors.Is` across wrapping layers, and
+`debrid.ContainerError` (a link answered with the links inside it) through
+`errors.As` — map new provider failures onto them rather than inventing
+parallel ones.
 
 ---
 
@@ -245,6 +248,15 @@ is adopted as a Manual download while the folder itself is flagged vanished.
 `groupFiles` errors on a short folder rather than return part of it, or the
 importer fetches half a folder and calls it done.
 
+**A provider's placeholder name must never reach a new row.** The first name
+stored becomes the download's folder on disk, and nothing renames a row that
+already has a hash. Premiumize reports `Foo` for a magnet still resolving, and
+the uploaded file's name for a `.torrent` it has to download, switching back
+and forth until it finishes. Its provider substitutes the magnet's `dn` or the
+torrent's own name, read from the upload (`internal/torrentfile`), and both
+add paths fall back on the torrent's own name when the provider cannot report
+the add yet. The name is refused unless it is one plain path element.
+
 **A refresh is ordered by the provider's record time, not ours, and never
 moves `provider_completed` backwards.** TorBox's bulk listing can answer a
 later request with an older record, so `fetchedAt` alone let stale answers win
@@ -360,23 +372,28 @@ with two display names). Those are tests that record the decision, not bugs.
   and `web/dist`), because file permissions under `/mnt/c` are not Linux ones.
 - Go is not on the default PATH in a non-login shell:
   `export PATH=$PATH:/usr/local/go/bin`.
-- The running instance is a **systemd service** on `:7846`, binary at
-  `/opt/acervinode/acervinode`. **Check whether `sudo` needs a password** (`sudo -n true`) rather
-  than assuming: the WSL box was rebuilt and is now passwordless, while earlier
-  ones prompted. If it does prompt, ask — and **never write a password, an API
-  key, or a provider token into a file**, this repo has a public remote.
-  Credentials live in the instance's own `config.yaml`, mode 600.
+- The running instance is a **systemd service** on `:7846`: binary at
+  `/opt/acervinode/acervinode`, config at `/etc/acervinode/config.yaml`, data
+  and downloads under `/var/lib/acervinode`. **The current box (rebuilt
+  2026-11-27) has no regular Linux user**, so commands run as root
+  (`wsl -d Ubuntu -u root`) and need no `sudo`. On a box with a user, check
+  whether `sudo` needs a password (`sudo -n true`) rather than assuming; if it
+  prompts, ask — and **never write a password, an API key, or a provider token
+  into a file**, this repo has a public remote. Credentials live in the
+  instance's own `config.yaml`, mode 600.
 - **The service does not autostart, and must not be re-enabled.**
   `systemctl disable acervinode` has been run, so after a WSL restart nothing
   is listening on `:7846` until someone runs `sudo systemctl start acervinode`.
   A connection-refused on that port almost always means it simply was never
   started rather than that anything is broken — check
   `systemctl status acervinode` before diagnosing further. Leave it disabled:
-  this box shares a TorBox account with the real Proxmox instance, so a
-  background poll running whenever WSL happens to be up discovers that
-  instance's downloads as ghost Manual rows, flags them "no longer found" when
-  Proxmox deletes the provider copy after fetching, and spends rate limit
-  nobody asked it to spend. Start it for a test, stop it afterwards.
+  a background poll running whenever WSL happens to be up adopts whatever sits
+  on the configured accounts as Manual rows, flags them "no longer found" once
+  they are removed elsewhere, and spends rate limit nobody asked it to spend.
+  The current box holds only the operator's own Premiumize account, which they
+  also use directly on Premiumize's site. A TorBox key added here would most
+  likely be the account the real Proxmox instance uses, whose downloads would
+  then turn up as ghost rows. Start it for a test, stop it afterwards.
 
 **Deploy sequence — the frontend must be built first**, because the Go binary
 embeds it:

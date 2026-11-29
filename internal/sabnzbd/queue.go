@@ -20,10 +20,10 @@ type queueSlot struct {
 }
 
 // handleQueue implements mode=queue: everything not yet actually on local
-// disk. provider_completed stays here (as "Downloading") rather than moving
-// to history — the provider is done, but internal/importer hasn't fetched
-// the files yet, and Sonarr's import step would find nothing if told
-// otherwise (see docs/quickstart.md's Phase 1 caveat, now closed). Also
+// disk. provider_completed stays here (as "Moving", see toQueueSlot) rather
+// than moving to history — the provider is done, but internal/importer hasn't
+// fetched the files yet, and Sonarr's import step would find nothing if told
+// otherwise. Also
 // handles name=delete (see handleDelete) — SABnzbd's real API layers delete
 // onto the same mode as the list it removes from, rather than a separate one.
 func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {

@@ -4,12 +4,17 @@ Go 1.25+ backend, React 19 + Vite frontend (Node 22+) — matching LibriNode's o
 stack exactly, embedded into the same binary via `go:embed`.
 
 ```sh
-cd web && npm install && npm run build && cd ..   # frontend — only needed after UI changes
+cd web && npm ci && npm run build && cd ..        # frontend — only needed after UI changes
 go run ./cmd/acervinode                            # starts on http://localhost:7846
-go test ./...
 go vet ./...
+go test ./internal/... ./cmd/... -timeout 600s
 go build ./cmd/acervinode                          # embeds web/dist if present
 ```
+
+Always give `go test` its `-timeout 600s`, and don't wrap the run in an outer
+`timeout`: that has produced a falsely green report. The full check before a
+commit is the frontend suites plus `tsc -b` and `npm run lint` in `web/`, then
+`go build ./...`, `go vet ./...` and the Go tests.
 
 A committed `web/dist/.gitkeep` keeps `go build` working on a fresh clone even
 before `npm run build` has ever run — you'll just get an empty `/` until it has.
@@ -57,7 +62,7 @@ encoding unwrapping, decode state machine and batch sanitizing:
 | File | What it is for |
 | --- | --- |
 | `detect.test.ts` | Example-based. Cases someone thought of. |
-| `detect.property.test.ts` | Twelve invariants over thousands of generated inputs. Found two idempotence bugs nothing hand-written would have. |
+| `detect.property.test.ts` | Fifteen invariants over thousands of generated inputs. Found two idempotence bugs nothing hand-written would have. |
 | `detect.boundary.test.ts` | Every hard limit at the value and one either side. |
 | `detect.adversarial.test.ts` | Input built to exploit specific decisions rather than to represent anything real. |
 
@@ -114,11 +119,11 @@ npm run build    # production build into web/dist, embedded on the next go build
 > the unsigned test programs Go builds. From WSL, copy the tree into the Linux
 > filesystem first: permissions under `/mnt/c` do not behave like Linux.
 >
-> **Windows note:** developed on Windows day to day; the backend is plain Go and
-> builds fine here, and every feature (including Completed Download Handling —
-> plain HTTP, no FUSE) runs the same on Windows as on Linux. Production deployment
-> still targets Linux (same posture as LibriNode) for packaging/systemd reasons,
-> not because of any Windows-incompatible feature.
+> **Windows note:** the source can live on Windows, but build, test and run it
+> in WSL. The backend is plain Go and cross-compiles for Windows, and nothing in
+> it needs FUSE or a mount — but nothing is tested there either: CI and every
+> live test run on Linux, and production deployment targets Linux (same posture
+> as LibriNode).
 
 ## Layout
 
@@ -133,7 +138,7 @@ internal/debrid/           provider interfaces (Torrent/Usenet/WebDownload/
     premiumize/              Premiumize client + all three provider adapters
 internal/mega/            reads a public Mega folder's layout, for folder imports
 internal/torrentfile/     reads a .torrent's infohash and own name out of the file itself
-internal/backup/          scheduled VACUUM INTO snapshots of the database
+internal/backup/          scheduled snapshots: the database (VACUUM INTO) plus a copy of config.yaml
 internal/tlscert/          self-signed certificate generation for the HTTPS listener
 internal/importer/        Completed Download Handling: fetches provider_completed
                             downloads' files to local disk over plain HTTP
@@ -141,6 +146,7 @@ internal/qbittorrent/     qBittorrent Web API compat shim (torrent-shaped adds)
 internal/sabnzbd/          SABnzbd API compat shim (NZB-shaped adds)
 internal/api/               native versioned REST API (/api/v1), what the UI runs on
 web/                          React SPA (embedded via go:embed — see web/webui.go)
+packaging/                  the systemd unit shipped in every release
 docs/                        this documentation
 ```
 
@@ -156,6 +162,16 @@ provider, while a stub gets routed adds it can only fail. Neither compat shim,
 the database layer, nor `internal/api` needs to change: they only ever depend on
 the interfaces, never on a concrete provider package. Adding AllDebrid touched
 none of them.
+
+A provider can also implement optional interfaces the rest of the code checks
+for: `AccountProvider` (plan and usage in Settings), `TorrentInfoProvider`
+(add-form previews) and `GroupedDownloads` (one download standing for several
+of the provider's own items, as a Premiumize Mega folder import does; the
+importer folds them out of the listing). Map failures onto the sentinels in
+`internal/debrid` — `ErrRateLimited`, `ErrHostNotSupported`,
+`ErrTorrentInfoUnsupported`, `ErrCacheCheckUnsupported`, and `ContainerError`
+for a link the provider answers with the links inside it — rather than
+inventing parallel ones.
 
 ## Releases
 

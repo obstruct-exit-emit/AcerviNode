@@ -25,9 +25,14 @@ Backs the [qBittorrent shim](qbittorrent-api.md). Methods:
 - `List(ctx) ([]DownloadStatus, error)`
 - `Files(ctx, id ProviderDownloadID) ([]DownloadFile, error)`
 - `RequestDownloadLink(ctx, id ProviderDownloadID, fileID string) (url string, error)`
+- `RequestZipDownloadLink(ctx, id ProviderDownloadID) (url string, error)`
 - `Delete(ctx, id ProviderDownloadID, deleteFiles bool) error`
-- `CheckCached(ctx, hashes []string) (map[string]bool, error)` — providers without
-  a cache-check endpoint may return all-`false` rather than implement real logic
+- `CheckCached(ctx, hashes []string) (map[string]bool, error)` — a provider with
+  no cache-check endpoint answers from what it can see (AllDebrid reports
+  anything already on the account as cached), or returns
+  `debrid.ErrCacheCheckUnsupported` when it has no way to say (Premiumize, for
+  usenet and web downloads), which the endpoints report as `unsupported`
+  rather than "not cached"
 
 ## `UsenetProvider`
 
@@ -36,16 +41,17 @@ Backs the [SABnzbd shim](sabnzbd-api.md). Same shape, NZB-flavored:
 - `Name() string`
 - `AddNZBFile(ctx, filename string, data []byte, opts AddOptions) (ProviderDownloadID, error)`
 - `AddNZBURL(ctx, url string, opts AddOptions) (ProviderDownloadID, error)`
-- `Status`, `List`, `Files`, `RequestDownloadLink`, `Delete` — identical semantics
-  to `TorrentProvider`'s versions
+- `Status`, `List`, `Files`, `RequestDownloadLink`, `RequestZipDownloadLink`,
+  `Delete`, `CheckCached` — identical semantics to `TorrentProvider`'s versions
 
 This is a **separate, optional** interface on purpose: not every debrid service has
 a real usenet backend. A provider package implements it only if the service
-genuinely supports NZB downloads. `cmd/acervinode`'s `newTorBoxProviders` function is
-the one place that knows which concrete constructors exist for the configured
-provider name — TorBox exports both `torbox.NewProvider` (torrents) and
-`torbox.NewUsenetProvider` (usenet). A torrent-only provider like Real-Debrid would
-only export the first — see [Live settings](#live-settings) below for what happens
+genuinely supports NZB downloads. `cmd/acervinode`'s `knownProviders` map is
+the one place that knows which concrete constructors exist for each provider
+type — TorBox's entry, `newTorBoxProviders`, returns `torbox.NewProvider`
+(torrents), `torbox.NewUsenetProvider` (usenet) and
+`torbox.NewWebDownloadProvider`. A torrent-only provider like Real-Debrid would
+only return the first — see [Live settings](#live-settings) below for what happens
 to the SABnzbd shim in that case (it stays mounted either way, now — it just
 answers with an error until a usenet-capable provider is configured).
 
@@ -68,22 +74,23 @@ link"), so it's only reachable through the native API/web UI. Same shape as
 - `Name() string`
 - `AddLink(ctx, link string, opts AddOptions) (ProviderDownloadID, error)`
 - `Status`, `List`, `Files`, `RequestDownloadLink`, `RequestZipDownloadLink`,
-  `Delete` — identical semantics to `TorrentProvider`/`UsenetProvider`'s versions
+  `Delete`, `CheckCached` — identical semantics to `TorrentProvider`/`UsenetProvider`'s versions
 
 Also a **separate, optional** interface for the same reason `UsenetProvider` is:
 not every debrid service exposes a generic "debrid any hoster link" service the
-way TorBox's Web Downloads does. Every `downloads` row of this kind is always
-`AddedViaManual` — there's no *arr-facing shim that could add one on an app's
-behalf, so `database.KindWebDL` documents that directly rather than leaving it
-implicit (see [Managed vs. Manual](#managed-vs-manual)).
+way TorBox's Web Downloads does. A `downloads` row of this kind is
+`AddedViaManual` unless an admin adds it as Managed through the native API —
+there's no *arr-facing shim that could add one on an app's behalf (see
+[Managed vs. Manual](#managed-vs-manual)).
 
 ## `AccountProvider`
 
 A third, separate, optional interface — one method, `Account(ctx) (AccountStatus,
 error)` — for a provider that can report its own account status (plan tier,
 subscription state, premium expiry, lifetime bytes downloaded). Backs
-`GET /api/v1/settings/account` (see [API](api.md)) and the Settings page's TorBox
-account section. Not every provider needs to implement it; one that doesn't simply
+`GET /api/v1/settings/account` and `GET /api/v1/settings/providers/{name}/account`
+(see [API](api.md)), and the account status on each provider's card in
+Settings. Not every provider needs to implement it; one that doesn't simply
 doesn't satisfy the interface, and the settings UI has nothing to show for it — the
 same "structural, not every provider needs every capability" approach as
 `UsenetProvider`/`WebDownloadProvider`.
@@ -116,9 +123,9 @@ credentials, separate listing cache, separate rate-limit backoff. One account
 hitting a 429 does not slow the other down, which was verified live rather
 than only unit-tested.
 
-**A provider registers only the kinds it can actually do.** TorBox registers
-all three; AllDebrid registers torrent and webdl and is simply absent from the
-usenet map. This is why the accessors return a typed pointer rather than an
+**A provider registers only the kinds it can actually do.** TorBox and
+Premiumize register all three; AllDebrid registers torrent and webdl and is
+simply absent from the usenet map. This is why the accessors return a typed pointer rather than an
 interface — a nil `*DynamicTorrentProvider` stored in an interface is not a nil
 interface, and every caller has to decide what to do when a provider isn't
 there.
@@ -199,7 +206,8 @@ separately.
 
 This works because `cmd/acervinode` never hands a concrete provider directly to
 the compat shims, the importer, or the native API — it hands each of them the
-same `*debrid.DynamicTorrentProvider`/`*debrid.DynamicUsenetProvider` instance
+same `*debrid.DynamicTorrentProvider`/`*debrid.DynamicUsenetProvider`/
+`*debrid.DynamicWebDownloadProvider` instance
 (`internal/debrid/dynamic.go`), which implements the real provider interfaces by
 delegating to whatever's currently `Set()`. Both compat shims are **always**
 mounted now (not conditionally on a provider existing at startup) — before a key
@@ -210,17 +218,16 @@ through the settings API (not just at startup) possible at all. `cmd/acervinode`
 inner provider and calls `config.Save` to persist the change, all under one mutex
 so concurrent settings changes don't race.
 
-That generalization has since happened. The settings API is no longer
-TorBox-shaped: `liveSettings.SetProviderAPIKey(ctx, name, key)` takes the
+The settings API is provider-neutral: `liveSettings.SetProviderAPIKey(ctx, name, key)` takes the
 provider entry by name, and `POST`/`DELETE /api/v1/settings/providers` add and
 remove entries at runtime. Nothing needs a restart, and nothing in
 `internal/api` names a concrete provider any more.
 
 ## Completed Download Handling (`internal/importer`)
 
-Neither interface has a "download the bytes to disk" method — that's deliberately
+None of the interfaces has a "download the bytes to disk" method — that's deliberately
 one level up, in `internal/importer`, built entirely on `List`, `Files`, and
-`RequestDownloadLink`, which both interfaces already provide. A background loop
+`RequestDownloadLink`, which every one of them already provides. A background loop
 (`Importer.Run`, ticking every `import_interval_seconds`) does two things every
 tick: refreshes every tracked download's state from its provider
 (`refreshStatuses`, see below), then finds every `downloads` row now in
@@ -274,9 +281,13 @@ namespaced by the download's own name at add time (`qbittorrent.namespaceSavePat
 — see [Local file deletion](#local-file-deletion) for what an un-namespaced one
 could do.
 
-This works identically for any future provider, torrent or usenet, with zero
+This works identically for any future provider, whatever the kind, with zero
 changes — it only depends on `List`/`Files`/`RequestDownloadLink`, which every
-provider already has to implement.
+provider already has to implement. The one addition so far is optional: a
+provider whose single download stands for several of its own items
+(`debrid.GroupedDownloads`, Premiumize's Mega folder imports) has those items
+folded out of the listing before anything else sees them — see
+[Mega folder imports](#mega-folder-imports).
 
 ### Directory permissions
 
@@ -302,8 +313,8 @@ privileged Radarr, producing "Access to the path ... is denied." A torrent
 import silently avoided the identical wall instead of hitting it: Radarr's
 qBittorrent client only sets `CanMoveFiles = true` when the torrent is
 reported as paused after reaching its own configured seed limit — a state
-AcerviNode never reports (it has no real local seeding at all; TorBox
-handles that server-side) — so every qBittorrent-sourced import silently
+AcerviNode never reports (it has no real local seeding at all; the provider
+does any seeding, server-side) — so every qBittorrent-sourced import silently
 fell back to copy-only, which needs only read access, at the cost of
 duplicating the file on disk instead of erroring.
 
@@ -392,7 +403,7 @@ up on its own poll cadence. (The shims no longer refresh at all — see
 for why that reactive path was removed outright.)
 
 `Importer.refreshStatuses` closes that gap: every tick, it calls each configured
-provider's `List` for both kinds and applies the result via
+provider's `List` for every kind it handles and applies the result via
 `database.RefreshFromProvider`. That sync logic lives in one place
 (`internal/database`) rather than being duplicated per caller, which is what
 made it safe to stop the compat shims calling it at all: they no longer sync
@@ -443,9 +454,10 @@ Sometimes retry alone isn't enough, though — confirmed live: a torrent that
 kept failing with "not found" turned out to have expired from TorBox's own
 `mylist` entirely, not a transient fetch problem retry could recover from.
 For that, `POST /api/v1/downloads/{id}/readd` resubmits the download's
-original magnet/NZB URL (stored as `Download.Source` at add time, for
-link-based adds only — nothing's kept for an uploaded file) to the provider
-as a genuinely new add, then points the local row at the new
+original source — its link, stored as `Download.Source` (for a torrent, a
+magnet rebuilt from its hash once the provider has reported it, however it
+was added), or for an uploaded NZB the file's own stored bytes — to the
+provider as a genuinely new add, then points the local row at the new
 `provider_download_id`. The web UI shows both "Retry" and "Re-add" side by
 side once a download is in `error` state.
 
@@ -465,7 +477,8 @@ see CHANGELOG.
 ### Fast per-download poll
 
 `refreshStatuses` alone means a download's local state only ever advances on
-an `import_interval_seconds` boundary (10s by default) — a download that
+an `import_interval_seconds` boundary (30s by default; 10s when this was
+measured) — a download that
 finishes moments after a tick simply waits for the next one. A controlled,
 same-account, same-content comparison against
 [rdt-client](https://github.com/rogerfar/rdt-client) — a reference debrid
@@ -482,7 +495,7 @@ real rate limit. Reading rdt-client's own source confirmed why this can't be
 the fix: its real torrent-status loop runs every **1 second** flat
 (`TaskRunner.cs`), not the 10-second "Check Interval" its own UI shows (that
 setting gates a different, unrelated background service) — meaning it
-already polls 10x more often than AcerviNode's default, the same direction a
+already polled 10x more often than AcerviNode's default of the time, the same direction a
 naive fix would have pushed, just further into rate-limit territory.
 
 The actual fix borrows a different strategy, found by reading
@@ -697,12 +710,13 @@ recover.
 
 `debrid.ErrRateLimited` is a provider-agnostic sentinel error a concrete
 provider's error chain can include (via `errors.Is`/`%w`) whenever a call
-failed specifically because of a rate limit — `torbox.APIError.Unwrap`
-resolves to it for a `429` status specifically, nothing else, so this stays
-recognizable through however many `fmt.Errorf("...: %w", err)` layers wrap
-it on the way up (every provider adapter method does exactly that).
-`internal/importer` doesn't need to import `internal/debrid/torbox` or know
-about `*APIError` at all to check for it.
+failed specifically because of a rate limit — each provider's
+`APIError.Unwrap` resolves to it: TorBox's for a `429` status and nothing
+else, AllDebrid's for its own rate-limit codes, Premiumize's for a `429` or
+its `rate_limit_reached` code. So it stays recognizable through however many
+`fmt.Errorf("...: %w", err)` layers wrap it on the way up (every provider
+adapter method does exactly that), and `internal/importer` doesn't need to
+import a provider package or know about its `*APIError` at all to check for it.
 
 When `refreshKind` sees `debrid.ErrRateLimited` from `List`, it records a hit
 for that kind (torrent/usenet/webdl each have independent backoff state — a
@@ -766,8 +780,8 @@ the two cannot oscillate.
   [Re-add for a file-uploaded NZB](#re-add-for-a-file-uploaded-nzb-not-discovered)
   below for where that source can come from even for a Manual download.
 
-**Discovery** is what makes an item added directly through TorBox's own
-site/app — not through AcerviNode at all — show up in Manual too, not just
+**Discovery** is what makes an item added directly through the provider's own
+site or app — not through AcerviNode at all — show up in Manual too, not just
 items added through AcerviNode's own "+ Add" form. Every tick,
 `Importer.discoverManual` diffs the same provider `List()` call
 `refreshStatuses` already makes against what's locally tracked (by
@@ -788,8 +802,8 @@ pre-existing history. On a **genuinely fresh** install, though, there's no
 existing history to protect — the account's current contents are adopted
 immediately instead, and the baseline is seeded empty. Either way, only
 items present at seed time are affected by that one-time branch; everything
-that shows up *afterward* — added to TorBox at any time from then on,
-whether through AcerviNode or directly — is always adopted normally.
+that shows up *afterward* — added to the provider account at any time from
+then on, whether through AcerviNode or directly — is always adopted normally.
 
 Found live: a fresh Proxmox install recognized the configured TorBox
 account but never showed its existing downloads, because this always took
@@ -958,8 +972,9 @@ Nothing removed a completed download automatically before this — every
 forever unless a user manually deleted it, which is fine for a short-lived
 test instance but not for a daily driver: local disk usage and the
 `downloads` table both grow without bound. `cleanup_after_days`
-(`config.Config`, 0 by default — the only setting in this config where 0 is
-a meaningful, valid "off" rather than something `Validate` rejects) enables
+(`config.Config`, 0 by default — 0 means off, as it does for the other
+cleanup, watchdog and backup settings, where interval settings such as
+`import_interval_seconds` reject it) enables
 `Importer.cleanupOldDownloads`, which `Tick` runs last, after status refresh
 and fetching are both done for that tick.
 
@@ -1207,8 +1222,8 @@ route in.
 
 So `massVanishDecision` tracks how long each `(provider, kind)` scope has
 been failing the guard, and after `massVanishMaxDuration` (30 minutes) it
-hands the listing back to normal missing-detection. At the default 10-second
-poll that is ~180 consecutive successful listings all agreeing the account is
+hands the listing back to normal missing-detection. At the default 30-second
+poll that is ~60 consecutive successful listings all agreeing the account is
 empty. Releasing is not itself the destructive step either —
 `missingDetectionThreshold` still requires three further consecutive misses
 per row afterwards, so a listing that recovers in the meantime costs nothing.
@@ -1236,9 +1251,10 @@ reconciling.
 
 ### Re-add for a discovered download
 
-Retry/Re-add aren't gated on `added_via` at all on the backend (see
-`internal/api`'s `handleReAddDownload`) — only on `state == error` and a
-non-empty `Source`. The frontend used to only ever show them for a Managed
+Retry/Re-add aren't gated on `added_via` at all on the backend. Re-add
+(`internal/api`'s `handleReAddDownload`) needs `state == error` and something
+stored to resubmit — a `Source`, or an uploaded NZB's own bytes; Retry takes
+`error`, `ready_for_import` or `provider_completed`. The frontend used to only ever show them for a Managed
 download, back when a Manual one could never actually reach `error` in the
 first place; now that the vanish-detection feature above can put a Manual
 download there too, the web UI shows Re-add (not Retry — there's still no
@@ -1381,8 +1397,9 @@ at the time.
 
 ## TorBox (`internal/debrid/torbox`)
 
-The first concrete provider, and the only one implementing all three kinds. TorBox exposes both a torrent
-service and a usenet service under `https://api.torbox.app/v1/api`, authenticated
+The first concrete provider, and one of the two implementing all three kinds
+(Premiumize is the other). TorBox exposes a torrent service, a usenet service
+and web downloads under `https://api.torbox.app/v1/api`, authenticated
 with `Authorization: Bearer <key>` (the `requestdl` endpoint also accepts
 `token=<key>` as a query parameter, since the resulting URL is meant to be handed
 directly to a downloader).
@@ -1695,9 +1712,9 @@ The same recognition feeds the packed-usenet check — see
 ### Web Downloads
 
 TorBox's third service, alongside torrents and usenet: debrids direct links from
-~160 supported hosters (Mega, 1Fichier, Mediafire, PixelDrain, and more —
-`GET /webdl/hosters` returns the current list dynamically, no hardcoded copy kept
-here since it would just go stale). Confirmed live against the real account: Mega
+its supported hosters (about 170 listed on 2026-11-29: Mega, 1Fichier, Mediafire,
+PixelDrain, and more — `GET /webdl/hosters` returns the current list dynamically,
+no hardcoded copy kept here since it would just go stale). Confirmed live against the real account: Mega
 itself is active (`status: true`), and a real (if since-expired) Mega folder
 download already existed in the account's own history from before this feature was
 built, which is what confirmed `mylist`'s actual JSON shape (including a
@@ -1714,7 +1731,7 @@ services: `POST /webdl/controlwebdownload` (delete), `GET /webdl/requestdl`
 other two `mylist` endpoints).
 
 **Both `createwebdownload`'s response shape and the zip-link trick are now
-confirmed live**, using `archive.org` (itself one of the ~160 supported
+confirmed live**, using `archive.org` (itself one of TorBox's supported
 hosters) as a safe test target — a small, public-domain audio file
 (`archive.org/download/testmp3testfile/mpthreetest.mp3`) let this get
 verified end to end without touching anyone's copyrighted content, after two
@@ -2251,7 +2268,10 @@ subfolder, the Internet Archive's `Laserguns` item (three files at the top,
 four in `Laser Guns/`), added as a Managed download from its `.torrent` file.
 Premiumize's cloud folder held the torrent's exact layout, it reached disk
 the same way with every MD5 matching the Archive's, and deleting it left
-nothing on the account or on disk.
+nothing on the account or on disk. A second uncached upload
+(`achievementworld_archive.torrent`) was then named after the torrent
+(`achievementworld`) from the moment it was added, folder included, while
+Premiumize itself was still calling it by the file's name.
 
 **Verified end to end** (2026-11-27, WSL): a cached magnet added through the
 qBittorrent shim was fetched to disk with matching checksums, and a one-file
@@ -2315,13 +2335,15 @@ than a member managing their own manual grabs, and this leaves room for
 "possible future additions" (the second half of the request) to have a
 natural home in the member tier without touching admin-only surface.
 
-**A member can still reach your provider's API key, and the role boundary
+**A member can still reach your TorBox API key, and the role boundary
 cannot prevent it.** Not through Settings — every credential-bearing endpoint
 refuses them — but through a file download link. TorBox authorizes a CDN
 download with `token=<api key>` embedded in the URL itself (stripping it gets
 a flat `400 missing field 'token'` from the CDN), and resolving such a link
 for a Manual download is precisely what the member tier exists to allow. So
 the key travels with the link, to anyone entitled to request one.
+Premiumize's links carry no API key — they are signed CDN URLs, checked on
+per-file and zip links (2026-11-29) — and AllDebrid's have not been checked.
 
 Treat a member account as trusted with the provider account behind it.
 Proxying the transfer through AcerviNode would close it — and is technically
@@ -2345,7 +2367,7 @@ This is enforced server-side, not just hidden in the UI (`internal/api`):
 login account (always admin, always the protected *Default* account — see
 below), sign the browser in, no API key required. `SetupNeeded` is simply
 `!AuthEnabled()` — login being mandatory means there's no other condition to
-weigh; an instance with TorBox already configured but no login account yet
+weigh; an instance with a provider already configured but no login account yet
 is still treated as needing setup, not as an upgrade case to route around.
 Much shorter than LibriNode's own wizard (Account → Library → Metadata →
 Indexer → Downloads → Done) since AcerviNode's whole setup surface is one
@@ -2417,7 +2439,7 @@ prompt was dead code (the real instance can never go back to having zero
 accounts), so it and the `SetupNeeded`/`TorBoxConfigured` composition were
 both removed in favor of the simpler, permanent design described above.
 Verified by redeploying straight to the real instance (already past setup,
-already logged in as `dan`) and confirming it came back up unaffected.
+already logged in) and confirming it came back up unaffected.
 
 ## TLS: self-signed HTTPS
 
@@ -2464,8 +2486,9 @@ have to do it again for no reason). Stored under `<data_dir>/tls/{cert,key}.pem`
 — already inside the systemd unit's `ReadWritePaths=/var/lib/acervinode`, so
 no hardening changes were needed. An operator can supply a real certificate
 instead via `tls_cert_file`/`tls_key_file` (e.g. one obtained through
-Tailscale's own cert tooling) — config/env only, deliberately not an editable
-Settings UI field, the same treatment `data_dir` already gets.
+Tailscale's own cert tooling) — deliberately not a field in the web UI, the
+same treatment `data_dir` already gets: set in `config.yaml` or the
+environment (the settings API reports and accepts them too).
 
 Cert generation failing when `tls_enabled` is true is **fatal** — `run()`
 refuses to start rather than silently falling back to HTTP-only. An operator
@@ -2525,12 +2548,18 @@ so without an explicit URL the admin would have no obvious next step.
 4. Declare what it supports in `knownProviderCapabilities` in the same file.
    `registerProviderEntry` reads it to decide which wrappers to register, and
    it is what the settings UI uses to decide which kinds to offer.
+5. Add it to the setup wizard's fixed list in `web/src/components/SetupWizard.tsx`
+   (see [Auth](#auth-login-accounts-and-roles)).
 
 That's all. Nothing in `internal/qbittorrent`, `internal/sabnzbd`,
 `internal/database` or `internal/api` needs touching — that's the point of the
-interface seam. Adding AllDebrid changed none of them; adding Premiumize did
-lead to one change in `debrid.Registry`, to stop an unconfigured slot winning
-a kind.
+interface seam. Adding AllDebrid changed none of them; adding Premiumize needed
+one change in `debrid.Registry`, to stop an unconfigured slot winning a kind.
+Its extras added optional hooks any provider can use since:
+`debrid.ContainerError` (a link answered with the links inside it, which
+`internal/api` adds one download each) and `debrid.GroupedDownloads` (one
+download standing for several provider items, which the importer folds out
+of the listing).
 
 A few things worth knowing before writing the client, all learned the
 expensive way:
@@ -2568,15 +2597,15 @@ a hand-edited `config.yaml`, must not brick an instance. The stale
 
 **The default repoints itself.** `SetDefault` ignores a name that isn't
 registered, so a `default_provider` naming the removed service falls back to
-whatever is registered first, and adds keep working. Confirmed: with
-`default_provider: premiumize` and no such provider in the binary, the
-instance came up defaulted to `torbox`.
+whatever is registered first, and adds keep working. Confirmed, before
+Premiumize was built: with `default_provider: premiumize` and no such
+provider in the binary, the instance came up defaulted to `torbox`.
 
 **Downloads tracked against it are kept, and stay usable.** They remain
 listed, their detail view still opens, and `DELETE /api/v1/downloads/{id}`
 still works — verified end to end with the provider absent: `204`, row gone,
 local files removed with `deleteFiles=true`, and a **30-day unconfirmed**
-tombstone recorded rather than the 5-minute confirmed one, because nothing
+tombstone recorded rather than the one-hour confirmed one, because nothing
 could verify the provider-side copy was gone. That follows the same rule as
 any failed provider delete: *a provider outage or rate limit must never leave
 a row the user can't remove*, and a provider that no longer exists in the

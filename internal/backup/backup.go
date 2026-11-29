@@ -1,9 +1,8 @@
-// Package backup keeps periodic snapshots of AcerviNode's database.
-//
-// Everything AcerviNode knows lives in one SQLite file: configuration, the
-// download history, categories, login accounts and sessions. Losing it loses
-// all of that, and until now nothing copied it anywhere — the one gap where
-// doing nothing had a cost rather than merely lacking a feature.
+// Package backup keeps periodic snapshots of what AcerviNode knows, which
+// lives in two files: the SQLite database (download history and discovery
+// state) and config.yaml (every setting, provider key and login account).
+// Each snapshot is a copy of both sharing one timestamp. Login sessions are
+// held in memory and are in neither.
 package backup
 
 import (

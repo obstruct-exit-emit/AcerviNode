@@ -22,8 +22,8 @@ Sonarr/Radarr integration findings are now fixed, tested and live-verified.
 | [5 — Hardening & release](#phase-5--hardening--release-) | systemd unit, packaged Linux binaries, release automation | ✅ |
 | [6 — Full QA pass](#phase-6--full-qa-pass-) | Systematic review + live testing of every existing ability; 3 real bugs found and fixed | ✅ |
 | [7 — Managed vs. Manual downloads](#phase-7--managed-vs-manual-downloads-) | Split the web UI into two tabs by how a download was added, plus discovering items added directly through TorBox | ✅ |
-| [8 — Web Downloads & account status](#phase-8--web-downloads--account-status-) | TorBox's generic hoster-debrid service (Mega, 1Fichier, and ~160 others), plus a TorBox account status display | ✅ |
-| [9 — Login, users & roles](#phase-9--login-users--roles-) | Optional login accounts on top of the API key, admin/member roles, first-run setup wizard | ✅ |
+| [8 — Web Downloads & account status](#phase-8--web-downloads--account-status-) | TorBox's generic hoster-debrid service (Mega, 1Fichier, and the rest of its hoster list), plus a TorBox account status display | ✅ |
+| [9 — Login, users & roles](#phase-9--login-users--roles-) | Login accounts on top of the API key (mandatory for the web UI since), admin/member roles, first-run setup wizard | ✅ |
 | [10 — Native HTTPS](#phase-10--native-https-) | Self-signed, auto-generated TLS alongside the existing plain-HTTP listener; one-click restart | ✅ |
 
 ---
@@ -428,8 +428,8 @@ the day of it. Requested directly: "add ... to road map to fix".
   `cleanup_after_days` config (0/disabled by default) has
   `Importer.cleanupOldDownloads` remove a Managed download's local files,
   provider-side copy, and row once it's sat `ready_for_import` for at least
-  that many days — never a Manual download. Surfaced in Settings → General.
-  See [Providers](docs/providers.md#retentioncleanup-policy).
+  that many days — never a Manual download. Surfaced in Settings (now its
+  Cleanup group). See [Providers](docs/providers.md#retentioncleanup-policy).
 - ✅ **Three settings gaps found by comparing against rdt-client's own
   settings, field by field, not guessed.** Requested directly ("take a
   complete look at all of the rdt-client settings — are we missing any that
@@ -462,7 +462,8 @@ the day of it. Requested directly: "add ... to road map to fix".
     path at all). Applies to both Managed and Manual downloads, unlike that
     one, since an error already means a real dead end either way.
 
-  All three surfaced in Settings → General, live-editable, no restart. See
+  All three surfaced in Settings (now its Filtering and Cleanup groups),
+  live-editable, no restart. See
   [Providers](docs/providers.md#per-file-fetch-filtering) (and the two
   sections immediately following it).
 
@@ -487,15 +488,16 @@ the day of it. Requested directly: "add ... to road map to fix".
 
 - ✅ **Database backup story.** Previously deprioritized by the user ("I don't
   care if we lose database"), on the reasoning that re-discovery would
-  re-adopt anything still sitting on the provider. What changed that: the
-  database stopped being only a download cache. Since Phase 9 it also holds
-  every login account, plus categories, path overrides and all
-  live settings — none of which any provider can hand back. Losing it now
-  means losing the way in, not just the history.
+  re-adopt anything still sitting on the provider. What changed that: since
+  Phase 9 the instance also holds every login account, beside categories,
+  path overrides and every live setting — none of which any provider can hand
+  back, and all of which live in `config.yaml`, not the database. Losing them
+  means losing the way in, not just the history, so a snapshot is a pair: the
+  database and a copy of `config.yaml`.
 
-  `internal/backup` snapshots the database to `<data_dir>/backups` every
-  `backup_interval_hours` (default 24), keeping `backup_keep` (default 7),
-  via SQLite's `VACUUM INTO` — consistent against a live database with no
+  `internal/backup` writes that pair to `<data_dir>/backups` every
+  `backup_interval_hours` (off, `0`, until set), keeping `backup_keep` (default 7),
+  the database via SQLite's `VACUUM INTO` — consistent against a live database with no
   need to stop the service, and self-contained with no `-wal`/`-shm`
   sidecars. Opt-in, like every other retention setting
   here — but the only one where doing nothing has a cost rather than
@@ -507,8 +509,9 @@ the day of it. Requested directly: "add ... to road map to fix".
   backed up at startup, so a restart loop can't flush good snapshots out of
   the window. `GET`/`POST /api/v1/settings/backups` plus a Settings → Backup
   tab; the API returns names and sizes but never a snapshot's contents,
-  since one holds every account and every provider key. Restore is manual and
-  documented. Live-verified: retention pruned 4 to the newest 2, the
+  since one holds every account and every provider key. Restoring the
+  database is a button there (staged, then applied by a restart); restoring
+  the config half stays a documented shell job. Live-verified: retention pruned 4 to the newest 2, the
   interval retuned without a restart, and a restored snapshot opened clean
   with its rows intact.
 - ✅ **Alerting/observability, part (a).** Built proactively, picked directly
@@ -917,8 +920,10 @@ CDN link instead of BitTorrent/NNTP.
   `max_concurrent_downloads` (bounded worker-pool concurrency in `Tick`, via
   a semaphore) and `import_fetch_timeout_seconds` (a per-request `context`
   deadline, replacing the old fixed `http.Client.Timeout` so it can change
-  live) — both in Settings → General alongside the other importer knobs,
-  both apply immediately. Verified with tests that force genuine overlap
+  live) — both in Settings alongside the other importer knobs (now its
+  Import group), both apply immediately. The per-tick semaphore was later
+  replaced by a fetch pool that outlives the tick — see
+  [Queued fixes](#queued-fixes). Verified with tests that force genuine overlap
   (not just serial timing luck) and genuine timeout enforcement (a CDN that
   never responds), not just that the config values round-trip.
 - **Cached & metadata previews on the "+ Add" form** (follow-on, prompted by
@@ -1438,8 +1443,8 @@ explicit go-ahead ("do this without me as I will be gone for a few hours").
 "Mega API support" doesn't mean anything Mega-specific in TorBox's real API —
 it turned out to mean TorBox's generic Web Downloads (hoster-debrid) service,
 confirmed by researching TorBox's real OpenAPI spec directly rather than
-assuming, and confirmed live that Mega is one of ~160 currently active hosters
-on it. Evaluated the TorBox SDK's remaining 6 service categories against
+assuming, and confirmed live that Mega was one of the ~160 hosters active on it
+at the time. Evaluated the TorBox SDK's remaining 6 service categories against
 AcerviNode's actual purpose before deciding what else to add: Integrations
 pushes files the wrong direction for this project's model (it's about
 debriding *into* AcerviNode, not pushing out to a NAS/upload target),
@@ -1474,7 +1479,7 @@ UserService-based account-status display, everything else skipped.
   unverifiable: two earlier attempts at a safe test web download failed (a
   GitHub raw-file link came back `UNSUPPORTED_SITE`; PixelDrain's anonymous
   upload now requires its own API key), but `archive.org` turned out to be
-  one of TorBox's own ~160 supported hosters, and a small public-domain test
+  one of TorBox's own supported hosters, and a small public-domain test
   file it hosts made a real, safe end-to-end test possible. Confirmed:
   `createwebdownload`'s response field `webdownload_id` (documented as a
   string, initially handled defensively via a `flexibleID` type pending

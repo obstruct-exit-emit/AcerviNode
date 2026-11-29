@@ -12,7 +12,7 @@ ExecStart=/opt/acervinode/acervinode
 Environment=ACERVINODE_CONFIG=/etc/acervinode/config.yaml
 # always, not on-failure: the settings UI's "Restart now" action (used after
 # a port/data_dir/TLS change) exits cleanly (code 0), which on-failure would
-# treat as "done," not "restart me" — see docs/configuration.md's TLS section.
+# treat as "done," not "restart me" — see the TLS section of docs/providers.md.
 Restart=always
 RestartSec=5
 
@@ -25,7 +25,7 @@ ProtectHome=true
 PrivateTmp=true
 # /etc/acervinode has to be writable, not merely readable: AcerviNode
 # persists every live settings change by rewriting its own config.yaml —
-# the TorBox API key set from the Settings UI, a category path, a changed
+# a provider API key set from the Settings UI, a category path, a changed
 # poll interval. It also writes during an ordinary startup, before the
 # server is even listening, when the one-time default-category seeding
 # runs. Without it here, ProtectSystem=strict makes that write fail, the

@@ -69,7 +69,7 @@ const settingsGroups = [
   { name: 'Filtering', blurb: 'Skip specific files, by size or name pattern, when fetching a download to local disk.' },
   { name: 'Cleanup', blurb: 'Automatically remove a finished, errored, or stuck download after a while.' },
   { name: 'Managed adds', blurb: 'Defaults for Managed downloads you add here — not ones Sonarr or Radarr add.' },
-  { name: 'Backup', blurb: "Snapshots of AcerviNode's database — its configuration, history, categories and accounts." },
+  { name: 'Backup', blurb: 'Snapshots of the database (download history) and of config.yaml (settings, provider keys and accounts).' },
   { name: 'Categories', blurb: 'Pre-register categories for Sonarr/Radarr, and optionally redirect their downloads to a specific directory.' },
   { name: 'Downloads', blurb: "This browser's remembered folder for the Manual tab's downloads." },
   { name: 'Security', blurb: 'Login accounts on top of the API key, and their roles.' },

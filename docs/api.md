@@ -47,11 +47,11 @@ necessarily exist yet: `GET /api/v1/health`, `GET /api/v1/auth/status`,
 | `GET` | `/api/v1/downloads` | Every download — torrent, usenet, or web download — most recently added first. Optional `?added_via=arr\|manual` scopes to just the web UI's Managed or Manual tab (see [Providers](providers.md#managed-vs-manual)); omitted or unrecognized returns everything |
 | `POST` | `/api/v1/downloads/torrent` | Adds a torrent directly — `multipart/form-data` with either `magnet` or an uploaded `file` (a `.torrent`), plus optional `category` and `added_via` (admin-only, see below). Returns the created download, 201 (or 200 if the provider deduped it to one already tracked — see below) . `magnet` also accepts a **bare infohash** — 40 hex characters for v1, 64 for v2, or the 32-character base32 spelling of a v1 hash (uppercase), which is converted to hex — wrapped into a magnet URI before it reaches a provider. A hash on its own is what an indexer or another client often shows you, and `GET .../torrent/info` already previewed one directly, so previewing by hash worked while adding the same hash was refused by the provider as an invalid magnet|
 | `POST` | `/api/v1/downloads/usenet` | Adds an NZB directly — `multipart/form-data` with either `url` or an uploaded `file` (a `.nzb`), plus optional `category` and `added_via`. Same response shape/status codes as the torrent endpoint. Premiumize can refuse an NZB it has had before, which answers `502` unless a copy is still listed (see [Providers](providers.md#premiumize-internaldebridpremiumize)) |
-| `POST` | `/api/v1/downloads/webdl` | Adds a direct hoster link (Mega, 1Fichier, Mediafire, and ~160 others — see [Providers](providers.md#web-downloads)) — `application/x-www-form-urlencoded` body with `link` (required) and optional `category`/`added_via`. Link-only, no file-upload variant. Same response shape/status codes as the other two add endpoints. A [folder link](#folder-links) can add several downloads |
+| `POST` | `/api/v1/downloads/webdl` | Adds a direct hoster link (Mega, 1Fichier, Mediafire, and the rest of the provider's own hoster list — see [Providers](providers.md#web-downloads)) — `application/x-www-form-urlencoded` body with `link` (required) and optional `category`/`added_via`. Link-only, no file-upload variant. Same response shape/status codes as the other two add endpoints. A [folder link](#folder-links) can add several downloads |
 | `GET` | `/api/v1/downloads/{id}` | One download's detail plus its file list — backs the web UI's per-download detail view. Files are queried live from the provider on every call, not cached locally (see below) |
 | `GET` | `/api/v1/downloads/{id}/files/{fileId}/link` | Resolves a direct, provider-hosted download URL for one file — `fileId` is a file's `provider_file_id` from the download's `files` array. Fresh on every call, not cached; the URL is the provider's own CDN link, good for a browser to download straight from (no `Authorization` header needed for that second request — it's not one of ours). `503` if the relevant provider isn't configured; `502` for any other provider-side failure |
 | `GET` | `/api/v1/downloads/{id}/zip-link` | Same idea, but one URL for every file at once, zipped provider-side — an explicit opt-in for a single archive instead of downloading files individually (see [Direct file downloads](#direct-file-downloads)). Same error shape as the per-file endpoint above |
-| `DELETE` | `/api/v1/downloads/{id}?deleteFiles=true` | Deletes a download — provider call is best-effort, the local row is always cleaned up even if the provider call fails (matches the behavior already proven against a real upstream error, see ROADMAP.md Phase 1). `deleteFiles=true` also removes the download's local files, if any (see docs/providers.md#local-file-deletion — a real gap until this was fixed: the provider call alone never touched local disk) |
+| `DELETE` | `/api/v1/downloads/{id}?deleteFiles=true` | Deletes a download — provider call is best-effort, the local row is always cleaned up even if the provider call fails (matches the behavior already proven against a real upstream error, see ROADMAP.md Phase 1). `deleteFiles=true` also removes the download's local files, if any (see [Local file deletion](providers.md#local-file-deletion) — a real gap until this was fixed: the provider call alone never touched local disk) |
 | `POST` | `/api/v1/downloads/{id}/retry` | Re-runs the **local fetch** for a download, resetting it to `provider_completed`. Valid for `error`, `ready_for_import` and `provider_completed`; refused with `409` for `queued`/`downloading`, since forcing a row the provider hasn't finished into `provider_completed` would have the importer fetch something that doesn't exist yet. Deliberately wider than `error` alone: a download can be wrong without having given up — a `ready_for_import` row whose files never landed being the case that motivated it — and delete-and-re-add is a poor only-answer to that|
 | `POST` | `/api/v1/downloads/{id}/readd` | Stronger sibling of `retry`, for when the *original* provider-side download is gone (e.g. expired from the provider's own list) rather than a transient fetch failure. Resubmits the download's stored original magnet/NZB URL/hoster link to the provider as a brand new add — a torrent's is always a magnet reconstructed from just its hash, so this works regardless of whether it was originally added by magnet or `.torrent` file upload — or, for a usenet download added via an uploaded `.nzb` file rather than a URL, the stored file bytes instead — then points the local row at the new `provider_download_id` (best-effort delete of the old one first). Works for any `protocol`/`added_via`, not just Managed torrents — see `has_source` below and [Providers](providers.md#re-add-for-a-discovered-download). `400` if nothing is stored to resubmit (a discovered download the provider no longer knows the source of, or a webdl added via a link the provider never recorded); `409` if not in `error` state, or if the fresh add happens to dedupe back to a different already-tracked download |
 | `GET` | `/api/v1/downloads/{torrent,usenet,webdl}/check-cached` | Asks the provider whether something is already cached **before** adding it — `?magnet=`/`?hash=` for torrent, `?url=` for usenet, `?link=` for webdl. See [Cached & metadata previews](#cached--metadata-previews) |
@@ -71,7 +71,7 @@ Removing a provider *type* from the build is a different thing again, and is cov
 | `PUT` | `/api/v1/settings/providers/{name}/kinds` | Body `{"torrent": bool, "usenet": bool, "webdl": bool}` — switches which kinds this provider handles, live and persisted. Fields are optional and **only the kinds present are changed**: an omitted kind keeps its current setting rather than being read as `false`, so a client that knows about torrents but not web downloads can't silently switch web downloads off. A disabled kind stops being registered entirely, so it also stops being polled. Enabling a kind the provider's service doesn't have is refused with `400` rather than accepted and ignored. `204` on success |
 | `POST` | `/api/v1/settings/providers/{name}/test` | A real, live connectivity and auth check against that provider with its currently configured key — not just "is a key set". Always `200`: a failed check is reported in the body as `{"ok": false, "error": "..."}`. `404` for an unknown provider |
 | `GET` | `/api/v1/settings/general` | AcerviNode's own current configuration, including its own `api_key` in plaintext — see [Auth](#auth) for why that's not a secrecy problem here |
-| `PUT` | `/api/v1/settings/general` | Body: `port`, `data_dir`, `download_dir`, `log_level`, `import_interval_seconds`, `import_max_retries`, `max_concurrent_downloads`, `import_fetch_timeout_seconds`, `cleanup_after_days`, `cleanup_error_after_days`, `stuck_download_timeout_minutes`, `min_fetch_file_size_bytes`, `max_fetch_file_size_bytes`, `include_file_regex`, `exclude_file_regex`, `backup_interval_hours`, `backup_keep`, `managed_add_delete_after_fetch`, `managed_add_keep_files`, `download_dir_mode`, `fast_poll_interval_seconds`, `provider_request_timeout_seconds`, `tls_enabled`, `tls_port`, `tls_cert_file`, `tls_key_file` (**all required — this replaces the whole set rather than patching it**; a field you leave out is read as its zero value and *overwrites* what was there, which for `backup_interval_hours` means switching scheduled backups off and for the filters means clearing them. Read the current values with `GET` first, change what you want, send the lot back — which is what the web UI does). Everything except `port`/`data_dir`/`tls_enabled`/`tls_port` applies immediately; those four are persisted but only take effect after a restart. Returns `{"restart_required": bool}` reflecting whether any of those four changed. Rejected (400) if any value fails the same validation `config.Load` applies at startup. `data_dir`/`tls_cert_file`/`tls_key_file` are part of the contract here (the web UI must still send their current, unchanged values), but the UI itself only shows `data_dir` read-only and doesn't surface the cert/key fields at all — see [Configuration](configuration.md) for why |
+| `PUT` | `/api/v1/settings/general` | Body: `port`, `data_dir`, `download_dir`, `log_level`, `import_interval_seconds`, `import_max_retries`, `max_concurrent_downloads`, `import_fetch_timeout_seconds`, `cleanup_after_days`, `cleanup_error_after_days`, `stuck_download_timeout_minutes`, `min_fetch_file_size_bytes`, `max_fetch_file_size_bytes`, `include_file_regex`, `exclude_file_regex`, `skip_sample_files`, `backup_interval_hours`, `backup_keep`, `managed_add_delete_after_fetch`, `managed_add_keep_files`, `base32_infohashes`, `decode_base64_links`, `download_dir_mode`, `fast_poll_interval_seconds`, `provider_request_timeout_seconds`, `tls_enabled`, `tls_port`, `tls_cert_file`, `tls_key_file` (**all required — this replaces the whole set rather than patching it**; a field you leave out is read as its zero value and *overwrites* what was there, which for `backup_interval_hours` means switching scheduled backups off and for the filters means clearing them. Read the current values with `GET` first, change what you want, send the lot back — which is what the web UI does). Everything except `port`, `data_dir`, `tls_enabled`, `tls_port`, `tls_cert_file` and `tls_key_file` applies immediately; those six are persisted but only take effect after a restart. Returns `{"restart_required": bool}` reflecting whether any of those six changed. Rejected (400) if any value fails the same validation `config.Load` applies at startup. `data_dir`/`tls_cert_file`/`tls_key_file` are part of the contract here (the web UI must still send their current, unchanged values), but the UI itself only shows `data_dir` read-only and doesn't surface the cert/key fields at all — see [Configuration](configuration.md) for why |
 | `POST` | `/api/v1/settings/api-key/regenerate` | Replaces AcerviNode's own API key with a fresh random one. Takes effect immediately (every route, both compat shims included) and is persisted to `config.yaml`. Returns `{"api_key": "..."}` — the caller must switch to it right away, since the key it just authenticated with is now invalid everywhere, including for this same request's own credentials going forward |
 | `GET` | `/api/v1/settings/categories` | `{"torrent": [...], "usenet": [...], "paths": {"category": "override-dir", ...}}` — every category name each compat shim currently knows about (populated reactively as *arr apps declare them), plus any per-category save-path overrides currently set |
 | `POST` | `/api/v1/settings/categories` | Body `{"protocol": "torrent"\|"usenet", "name": "..."}` — manually registers a category, the same way an *arr app declaring one does. Not exposed in the web UI (a save-path override can be set for any category name directly, with no need to pre-declare it — see `PUT .../categories/path` below) but still available directly |
@@ -82,7 +82,7 @@ Removing a provider *type* from the build is a different thing again, and is cov
 | `DELETE` | `/api/v1/settings/backups/{name}` | Removes one snapshot **and the config copy beside it** — the pair goes together, exactly as pruning removes it. `204` on success, `404` if there is no such snapshot, and `400` for a name this instance never wrote. That last one is not a formality: the name arrives as a URL path segment, so it is validated against the exact `acervinode-<stamp>.db` shape — the timestamp has to parse — and rejected before anything touches the filesystem. Deleting is offered where restoring is not, and the asymmetry is deliberate: removing a snapshot from a browser is tidying, putting one back is a decision that deserves a shell. Admin only |
 | `POST` | `/api/v1/settings/backups/{name}/restore` | Puts a snapshot back. Returns **202**, not 200: SQLite will not have its file swapped under an open connection, so the snapshot is staged and AcerviNode restarts to apply it before anything opens the database. The client sees the response, then the connection drop. The database it replaced is kept as `acervinode.db.pre-restore` rather than discarded. **Only the database half is restored** — the config half holds the API key and every login, so replacing it would sign out the session that asked and invalidate the credential the request authenticated with; that stays a shell job, and the snapshot's `.yaml` is on disk for it. Same name validation as `DELETE`. Admin only |
 | `GET` | `/api/v1/settings/account` | The **default** provider's own account status — with several configured, use `/api/v1/settings/providers/{name}/account` above to ask about a specific one. Kept because it predates multi-provider support and still answers the common single-provider case (plan tier, subscription state, premium expiry, lifetime bytes downloaded) — a live call, not a cached snapshot. Always HTTP 200: `{"available": false, "error": "..."}` if nothing's configured yet or the provider doesn't support this; `{"available": true, "plan_name": "...", "is_subscribed": bool, "premium_expires_at": "...", "total_bytes_downloaded": N, "cooldown_until"?: "..."}` otherwise. `cooldown_until` is TorBox-specific, undocumented by TorBox itself, and only present when set — see [Providers](providers.md#cooldown_until--measured-and-not-a-restriction) for what it means and how it was found. See [Providers](providers.md#accountprovider) |
-| `GET` | `/api/v1/auth/status` | Unauthenticated. `{"auth_enabled": bool, "authenticated": bool, "username"?: "...", "role"?: "admin"\|"member"}` — the web UI's own decision point between the login form and the (unaffected) API-key prompt |
+| `GET` | `/api/v1/auth/status` | Unauthenticated. `{"auth_enabled": bool, "authenticated": bool, "username"?: "...", "role"?: "admin"\|"member"}` — what the web UI checks to choose between the login form and the dashboard (the setup wizard is `GET /api/v1/setup/status`'s call). There is no API-key way in: the old API-key prompt was removed when login became mandatory |
 | `POST` | `/api/v1/auth/login` | Unauthenticated. Body `{"username": "...", "password": "..."}` — sets the session cookie on success. `400` if no login accounts exist at all; `401` for a wrong username/password (deliberately slowed by ~500ms and logged, same either way, so a failure doesn't reveal whether the username existed) |
 | `POST` | `/api/v1/auth/logout` | Unauthenticated by nature (safe to call with no session). Revokes the current session and clears the cookie. `204` |
 | `GET` | `/api/v1/setup/status` | Unauthenticated. `{"needed": bool}` — whether this instance is claimable by its first visitor — simply, whether no login account exists yet. A configured provider does **not** close the window: login is mandatory and there's no API-key-only way into the web UI, so an instance with a provider key but no account is still a fresh install rather than an upgrade case to special-case around. See [Providers](providers.md#auth-login-accounts-and-roles)) |
@@ -117,7 +117,7 @@ provider's date and was not.
   "hash": "dd8255ec...",
   "name": "Big Buck Bunny",
   "category": "tv-sonarr",
-  "save_path": "/downloads/tv-sonarr",
+  "save_path": "/downloads/tv-sonarr/Big Buck Bunny",
   "size_bytes": 276445467,
   "state": "ready_for_import",
   "progress": 1,
@@ -166,8 +166,9 @@ which debrid service this download belongs to — internally this is
 consumers than the Go-internal name (`Kind` avoids a clash with Go's own `type`
 keyword, and matches the standard library's own `reflect.Kind` naming
 convention for "which variant of a thing this is"). `webdl` has no *arr-facing
-compat shim behind it at all (see [Providers](providers.md#webdownloadprovider))
-— every `webdl` row is always `added_via: "manual"`. `id` is AcerviNode's own
+compat shim behind it at all (see [Providers](providers.md#webdownloadprovider)),
+so a `webdl` row is `added_via: "manual"` unless an admin adds it as Managed
+through `POST /api/v1/downloads/webdl`. `id` is AcerviNode's own
 identifier,
 not the provider's — use it for `/downloads/{id}` calls, not `hash` or a
 provider ID.
@@ -218,9 +219,11 @@ download, if the provider still knows it — see
 download added via an uploaded `.nzb` file (the raw bytes are stored for
 exactly this — see
 [Providers](providers.md#re-add-for-a-file-uploaded-nzb-not-discovered)).
-False for a discovered download with nothing known, or a torrent/webdl added
-via an uploaded `.torrent` file. The web UI's Re-add button is gated on this
-rather than `added_via`, since it works for Managed and Manual alike.
+A torrent gets a magnet rebuilt from its hash once the provider has reported
+it, however it was added, so one added as a `.torrent` file reads `false` only
+until the first poll. False for a discovered download with nothing known. (Web
+downloads have no file-upload path.) The web UI's Re-add button is gated on
+this rather than `added_via`, since it works for Managed and Manual alike.
 `eta_seconds`/`seeders`/`leechers`/`download_speed_bytes`/`phase`/
 `airlocked` are fast-moving, provider-reported fields deliberately never
 persisted to the database — read from an in-memory cache (`database.DB.LiveStatus`) populated
@@ -228,10 +231,12 @@ as a side effect of `internal/importer`'s bulk or fast poll, not a
 synchronous provider call this endpoint makes itself. Zero
 (and `phase` empty) whenever nothing's polled this download yet, or for a
 provider/kind with no such concept — `seeders`/`leechers`/
-`download_speed_bytes` are torrent-only; `phase` is usenet-only
-(`"verifying"`/`"repairing"`/`"extracting"`/`"processing"`, or `""` for
-plain transfer — see
-[Providers](providers.md#usenet-post-processing-states)). `airlocked`
+`download_speed_bytes` are torrent-only. `phase` names a provider-side stage
+after the transfer: usenet post-processing (`"verifying"`/`"repairing"`/
+`"extracting"`/`"processing"` — see
+[Providers](providers.md#usenet-post-processing-states)), or `"processing"`
+for Premiumize's upload of any finished download into its cloud storage; `""`
+for a plain transfer. `airlocked`
 reports whether the provider is keeping this download in permanent storage,
 exempt from the retention policy that would otherwise eventually remove it
 (TorBox calls this AirLock); it is set from the provider's own side, never
@@ -370,7 +375,10 @@ It only opens what it is meant to: a `.txt`, or a file with **no extension at
 all**. That restriction is the point of the mode being separate — a batch file
 gets opened and everything inside it queued, so "anything that might contain a
 link" is the wrong bar. The list grows as formats are actually parsed;
-jDownloader's `.crawljob` and `.dlc` are the obvious next entries.
+jDownloader's `.crawljob` and `.dlc` are the obvious next entries. (Premiumize
+itself unpacks a `.dlc` or `.rsdf` uploaded to it into the links inside — see
+[Providers](providers.md#premiumize-internaldebridpremiumize) — but AcerviNode
+does not accept either yet.)
 
 Extensionless files are why the picker sets no `accept` filter in this mode —
 "no extension" cannot be expressed in one — so the limit is enforced on the
@@ -400,8 +408,8 @@ magnet — so it is left alone.
 ### Link normalisation (server-side)
 
 Unlike everything above, this is **not** a web-UI convenience — it runs in the
-`webdl` handlers themselves, so an add from Sonarr/Radarr or from a direct API
-call gets it too.
+`webdl` handlers themselves, so a script or any other direct API call gets it
+too. (Web downloads have no compat shim, so no \*arr app sends one.)
 
 MEGA's pre-2020 links put the node handle and decryption key in the URL
 fragment behind `!` markers. The modern form moved the handle into the path:
@@ -441,7 +449,9 @@ equivalent is either `/folder/ID#KEY/file/NODE` or `/folder/ID#KEY/folder/NODE`
 depending on what that node actually is, and nothing in the URL says which.
 Guessing would silently point the download at the wrong thing; leaving it
 untouched fails loudly with the provider's own error, which is the better of
-the two.
+the two. Premiumize is the exception: its Mega folder import reads the folder's
+own listing, so it knows what the node is, and imports a subfolder whole or a
+file on its own.
 
 `POST /api/v1/downloads/torrent`, `POST /api/v1/downloads/usenet`, and
 `POST /api/v1/downloads/webdl` let you add a download without going through
@@ -467,9 +477,8 @@ accepted by all three, but only has any effect on a Manual add if `added_via`
 is also set — see below; on its own it's accepted but ignored, since category
 has no meaning for a Manual download otherwise (see
 [Providers](providers.md#managed-vs-manual) for why). The `webdl` endpoint is
-genuinely link-only — a plain `application/x-www-form-urlencoded` body, not
-`multipart/form-data` — since TorBox's own Web Downloads service has no
-file-upload variant either. Errors: `400` if neither a link
+genuinely link-only — it takes either encoding, but never a file — since no
+provider's web-download service has a file-upload variant. Errors: `400` if neither a link
 (`magnet`/`url`/`link`) nor a `file` is given (`webdl` only ever accepts
 `link`, never a `file`), `503` if the relevant provider isn't configured yet,
 `429` if the provider rate-limited the add (retryable — TorBox meters
@@ -480,8 +489,8 @@ magnet, an unsupported hoster, or a real upstream error).
 
 **A web download whose file host the routed provider doesn't handle is
 retried elsewhere.** Which hosts a service covers varies a lot, and on
-AllDebrid varies by plan — a trial account covers five, against TorBox's
-~160 — so with several providers configured, a link one refuses is often one
+AllDebrid varies by plan — a trial account covers five, against the
+170 or so TorBox lists — so with several providers configured, a link one refuses is often one
 another takes. When routing picked the provider itself, such an add now falls
 through to the next configured web-download provider instead of failing with
 a capable provider sitting unused. The response's `provider` field reports
@@ -515,8 +524,8 @@ named is answered as asked, including its failure.
 **`provider` (optional): choose which configured provider gets the
 download.** Names an entry from `GET /api/v1/providers`; omitted, the
 download goes to the configured default (`default_provider` in
-[Configuration](configuration.md), which falls back to the only registered
-provider when unset). A name that isn't configured is rejected with `400`
+[Configuration](configuration.md); unset, the first provider alphabetically
+that has an API key). A name that isn't configured is rejected with `400`
 rather than quietly falling back — the caller asked for a specific account,
 and silently using another would put the download somewhere they didn't
 choose. Not admin-gated, unlike `added_via`: choosing between providers
@@ -551,10 +560,11 @@ AcerviNode's schema has a uniqueness constraint on `(provider,
 provider_download_id)` for exactly this reason. The existing row's original
 category is kept; the new request's `category` is ignored in that case.
 
-Both endpoints try `Status` on the just-added ID immediately, so the response
+The add endpoints try `Status` on the just-added ID immediately, so the response
 usually has the provider's real name/hash/size right away — same
-provider-status-not-indexed-yet fallback (using the magnet/URL/filename
-instead) as both compat shims already do on their own adds; see
+provider-status-not-indexed-yet fallback (the magnet's name, the URL, or for a
+`.torrent` file the torrent's own name, the filename only if it cannot be read)
+as both compat shims already do on their own adds; see
 [qBittorrent API](qbittorrent-api.md) and [SABnzbd API](sabnzbd-api.md).
 
 ## Cached & metadata previews
@@ -629,11 +639,16 @@ local disk, so the UI doesn't offer a redundant manual grab for it (see
 care either way — it works for any download's id, this is purely a web UI
 choice about which buttons to show.
 
-**The returned URL contains your provider's API key**, and there is no way
+**On TorBox, the returned URL contains your API key**, and there is no way
 around it. TorBox authorizes a CDN download with a `token=<api key>` query
 parameter on the URL itself — verified by stripping it, which gets a flat
 `400 missing field 'token'` from the CDN. AcerviNode hands back what the
 provider gave it, so the key travels with the link.
+
+Premiumize's links are different: signed CDN URLs with no API key in them,
+checked on per-file and zip links alike (2026-11-29). Whoever holds one can
+still fetch that file, but not reach the account. AllDebrid's have not been
+checked.
 
 That has a consequence worth being deliberate about: these endpoints sit
 under ordinary authentication, not admin, because browsing and grabbing a
@@ -643,9 +658,10 @@ A member is refused everywhere else that could reveal a provider credential
 key even for an admin) — but a file link is a credential in disguise, and
 handing one over hands over the provider account behind it.
 
-So: **giving someone a member account effectively gives them your provider
-API key**, as soon as there is any download whose files they can list. Treat
-member accounts as trusted with the provider account, or don't create them.
+So: **with TorBox configured, giving someone a member account effectively
+gives them your TorBox API key**, as soon as there is any TorBox download whose
+files they can list. Treat member accounts as trusted with the provider
+account, or don't create them.
 **Why it is left this way, having been measured rather than assumed.** Two
 things were checked directly against TorBox's CDN:
 
@@ -683,7 +699,9 @@ downloads. Neither button appears for a Managed download — see above.
 TorBox supports this via an
 undocumented `zip_link=true` parameter on the same `requestdl` endpoint
 (confirmed live, not found in any published docs — see
-[Providers](providers.md#torbox-internaldebridtorbox)).
+[Providers](providers.md#torbox-internaldebridtorbox)). Premiumize zips the
+download's cloud folder with its own `zip/generate`, which for a Mega folder
+import is the whole tree. AllDebrid has no zip at all.
 
 ## What's thin here (see [Providers](providers.md) for why)
 

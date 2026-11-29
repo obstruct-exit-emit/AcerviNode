@@ -44,14 +44,14 @@ login step required.
 | `queue` | Active/pending downloads — polled repeatedly while a download is active |
 | `history` | Completed/failed downloads |
 | `fullstatus` | Basic server status, including `complete_dir` (see `get_config`) |
-| `queue`/`history` with `name=delete` | Removes one or more downloads by `nzo_id` (comma-separated in `value`) — layered onto the same mode as the list it removes from, matching SABnzbd's real API shape rather than a separate delete mode. `del_files=1` also deletes the provider-side download and, since it was found not to previously (see docs/providers.md#local-file-deletion), the local files too. Every delete also records a tombstone (see docs/providers.md#managed-vs-manual) so a download an *arr app just removed isn't rediscovered as a fresh Manual download on the very next tick. Stops any in-flight fetch first, and waits for it, so the fetch cannot recreate what the delete removes — see [Providers](providers.md#canceling-an-in-flight-fetch-on-delete). A Manual download's `nzo_id` is ignored |
+| `queue`/`history` with `name=delete` | Removes one or more downloads by `nzo_id` (comma-separated in `value`) — layered onto the same mode as the list it removes from, matching SABnzbd's real API shape rather than a separate delete mode. `del_files=1` also deletes the provider-side download and, since it was found not to previously (see [Local file deletion](providers.md#local-file-deletion)), the local files too. Every delete also records a tombstone (see [Managed vs. Manual](providers.md#managed-vs-manual)) so a download an *arr app just removed isn't rediscovered as a fresh Manual download on the very next tick. Stops any in-flight fetch first, and waits for it, so the fetch cannot recreate what the delete removes — see [Providers](providers.md#canceling-an-in-flight-fetch-on-delete). A Manual download's `nzo_id` is ignored |
 
 ## How NZB-shaped adds map onto a provider
 
-TorBox has a real usenet service (create/list/request-download-link/delete,
-mirroring its torrent API), so `addfile`/`addurl` calls translate directly onto
-TorBox's usenet endpoints via `debrid.UsenetProvider` — there's no fabrication or
-protocol-bridging trick here, TorBox genuinely does usenet downloads.
+TorBox and Premiumize both have a real usenet service (create, list, request a
+download link, delete), so `addfile`/`addurl` calls translate directly onto the
+provider's usenet calls via `debrid.UsenetProvider` — there's no fabrication or
+protocol-bridging trick here: the provider genuinely does the usenet download.
 
 **This shim needs a usenet-capable provider configured.** Not every debrid
 service has one: AllDebrid has no usenet service at all, so an instance with
@@ -93,7 +93,7 @@ modeled on avoiding):
 | Local state | `status` | Why |
 |---|---|---|
 | `queued` | `Queued` | Not yet accepted by the provider |
-| `downloading` | `Downloading` / `Verifying` / `Repairing` / `Extracting` | Plain transfer, or one of TorBox's own post-processing sub-phases, if currently known — including TorBox's generic `"processing"` state (live-confirmed, held for several minutes on a real 6.8GB download), reported as `Verifying` since it has no exact real-SABnzbd equivalent |
+| `downloading` | `Downloading` / `Verifying` / `Repairing` / `Extracting` | Plain transfer, or one of TorBox's own post-processing sub-phases, if currently known — including TorBox's generic `"processing"` state (live-confirmed, held for several minutes on a real 6.8GB download), reported as `Verifying` since it has no exact real-SABnzbd equivalent. Premiumize's upload of a finished download into its cloud storage is reported the same way |
 | `provider_completed` | `Moving` | The provider itself is done; [Completed Download Handling](providers.md#completed-download-handling-internalimporter) hasn't fetched the files to local disk yet — Sonarr's import step needs them there first, so this deliberately still isn't reported as done |
 | `ready_for_import` (moves to `/history`) | `Completed` | Files are actually on disk |
 | `error` (moves to `/history`) | `Failed` | See above |
